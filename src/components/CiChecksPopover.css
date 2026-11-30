@@ -41,6 +41,20 @@
   padding: 10px;
   color: var(--text-3);
 }
+.ci-popover-spinner {
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  color: var(--text-3);
+}
+.ci-failed .ci-check-loading {
+  color: var(--text-3);
+}
+.ci-check-loading .spinner {
+  width: 9px;
+  height: 9px;
+  margin-right: 4px;
+}
 .ci-popover-err {
   color: var(--danger);
 }

@@ -27,10 +27,12 @@ function open(url: string | null) {
 function CheckRow({
   check,
   failedSteps = [],
+  stepsLoading = false,
   onRerun,
 }: {
   check: CiCheck;
   failedSteps?: string[];
+  stepsLoading?: boolean;
   onRerun?: (jobId: number) => void;
 }) {
   const dur = duration(check.durationSecs);
@@ -66,6 +68,11 @@ function CheckRow({
             </button>
           )}
         </div>
+        {stepsLoading && (
+          <div className="ci-check-detail ci-check-loading">
+            <span className="spinner" /> Loading failed steps…
+          </div>
+        )}
         {detail.map((d, i) => (
           <div key={i} className="ci-check-detail" title={d}>
             {d}
@@ -184,7 +191,10 @@ export function CiChecksPopover({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="ci-popover-head">
-        <span className="ci-popover-title">{data ? summary : "Checks"}</span>
+        <span className="ci-popover-title">
+          {data ? summary : "Checks"}
+          {query.isFetching && <span className="spinner ci-popover-spinner" title="Refreshing checks" />}
+        </span>
         {data && (
           <button className="ci-popover-link" onClick={() => open(`${data.prUrl}/checks`)}>
             Open on GitHub <Icon name="ext" size={11} />
@@ -213,7 +223,11 @@ export function CiChecksPopover({
         </div>
       )}
       <div className="ci-popover-body scroll">
-        {query.isLoading && <div className="ci-popover-note">Loading checks…</div>}
+        {query.isLoading && (
+          <div className="ci-popover-note">
+            <span className="spinner" /> Loading checks…
+          </div>
+        )}
         {query.isError && <div className="ci-popover-note ci-popover-err">{String(query.error)}</div>}
         {data && data.checks.length === 0 && <div className="ci-popover-note">No checks reported.</div>}
         {groupByWorkflow(active).map(([wf, checks]) => (
@@ -225,6 +239,7 @@ export function CiChecksPopover({
                   key={`${c.name}-${i}`}
                   check={c}
                   failedSteps={c.nodeId ? steps.data?.[c.nodeId] : undefined}
+                  stepsLoading={c.bucket === "failed" && c.nodeId != null && steps.isLoading}
                   onRerun={rerun.isPending ? undefined : (jobId) => rerun.mutate({ jobId })}
                 />
               ))}

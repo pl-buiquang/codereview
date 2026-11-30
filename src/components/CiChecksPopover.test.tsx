@@ -41,14 +41,18 @@ describe("CiChecksPopover", () => {
     prChecks.mockResolvedValue(
       checks([check({}), check({ name: "lint", nodeId: "CR_lint", jobId: 5, bucket: "passed", state: "SUCCESS" })]),
     );
-    prCheckSteps.mockResolvedValue({ CR_e2e: ["Run e2e"] });
+    let resolveSteps: (v: Record<string, string[]>) => void = () => {};
+    prCheckSteps.mockReturnValue(new Promise((r) => (resolveSteps = r)));
     render(
       <QueryClientProvider client={new QueryClient()}>
         <CiBadge state="failure" pr={{ owner: "o", name: "r", number: 7 }} />
       </QueryClientProvider>,
     );
     await userEvent.click(screen.getByTitle(/show checks/i));
+    expect(await screen.findByText(/Loading failed steps/)).toBeInTheDocument();
+    resolveSteps({ CR_e2e: ["Run e2e"] });
     expect(await screen.findByText("Failed step: Run e2e")).toBeInTheDocument();
+    expect(screen.queryByText(/Loading failed steps/)).not.toBeInTheDocument();
     expect(prCheckSteps).toHaveBeenCalledWith(["CR_e2e"]);
   });
 
