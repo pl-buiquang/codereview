@@ -88,6 +88,13 @@ pub async fn pr_checks(owner: String, name: String, number: i64) -> AppResult<gh
     gh::pr_checks(&owner, &name, number)
 }
 
+#[tauri::command]
+pub async fn pr_check_steps(
+    ids: Vec<String>,
+) -> AppResult<std::collections::HashMap<String, Vec<String>>> {
+    gh::check_failed_steps(&ids)
+}
+
 /// Rerun workflow runs (all their jobs, or only the failed ones) from the checks popover.
 #[tauri::command]
 pub async fn rerun_ci_runs(

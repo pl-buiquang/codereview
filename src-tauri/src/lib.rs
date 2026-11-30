@@ -402,6 +402,7 @@ pub fn run() {
             commands::gh::repo_labels,
             commands::gh::repo_assignable_users,
             commands::gh::pr_checks,
+            commands::gh::pr_check_steps,
             commands::gh::approve_pr,
             commands::gh::quick_pr_diff,
             commands::gh::body_images,

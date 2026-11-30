@@ -282,6 +282,7 @@ export const api = {
     invoke<Record<string, string>>("body_images", { nodeId }),
   prChecks: (owner: string, name: string, number: number) =>
     invoke<PrChecks>("pr_checks", { owner, name, number }),
+  prCheckSteps: (ids: string[]) => invoke<Record<string, string[]>>("pr_check_steps", { ids }),
   rerunCiRuns: (owner: string, name: string, runIds: number[], failedOnly: boolean) =>
     invoke<void>("rerun_ci_runs", { owner, name, runIds, failedOnly }),
   rerunCiJob: (owner: string, name: string, jobId: number) =>

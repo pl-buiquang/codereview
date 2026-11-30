@@ -442,6 +442,7 @@ export interface CiAnnotation {
 
 export interface CiCheck {
   name: string;
+  nodeId: string | null;
   jobId: number | null; // Actions job id; null for app checks / commit statuses
   runId: number | null;
   workflow: string | null;
@@ -450,7 +451,6 @@ export interface CiCheck {
   url: string | null;
   required: boolean;
   durationSecs: number | null;
-  failedSteps: string[];
   annotations: CiAnnotation[];
 }
 

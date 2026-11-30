@@ -4,10 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const prChecks = vi.fn();
+const prCheckSteps = vi.fn();
 const rerunCiJob = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
     prChecks: (...a: unknown[]) => prChecks(...a),
+    prCheckSteps: (...a: unknown[]) => prCheckSteps(...a),
     rerunCiJob: (...a: unknown[]) => rerunCiJob(...a),
     rerunCiRuns: vi.fn(),
     openUrl: vi.fn(),
@@ -19,6 +21,7 @@ import type { CiCheck, PrChecks } from "../lib/types";
 
 const check = (over: Partial<CiCheck>): CiCheck => ({
   name: "e2e",
+  nodeId: "CR_e2e",
   jobId: 99,
   runId: 1,
   workflow: "CI",
@@ -27,13 +30,28 @@ const check = (over: Partial<CiCheck>): CiCheck => ({
   url: "https://x/job/99",
   required: false,
   durationSecs: 10,
-  failedSteps: ["Run e2e"],
   annotations: [],
   ...over,
 });
 const checks = (cs: CiCheck[]): PrChecks => ({ state: "FAILURE", prUrl: "https://github.com/o/r/pull/7", checks: cs });
 
 describe("CiChecksPopover", () => {
+  it("fills in failed steps after the list, for failed checks only", async () => {
+    prCheckSteps.mockReset();
+    prChecks.mockResolvedValue(
+      checks([check({}), check({ name: "lint", nodeId: "CR_lint", jobId: 5, bucket: "passed", state: "SUCCESS" })]),
+    );
+    prCheckSteps.mockResolvedValue({ CR_e2e: ["Run e2e"] });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CiBadge state="failure" pr={{ owner: "o", name: "r", number: 7 }} />
+      </QueryClientProvider>,
+    );
+    await userEvent.click(screen.getByTitle(/show checks/i));
+    expect(await screen.findByText("Failed step: Run e2e")).toBeInTheDocument();
+    expect(prCheckSteps).toHaveBeenCalledWith(["CR_e2e"]);
+  });
+
   it("keeps the list open after rerunning a single job", async () => {
     prChecks.mockResolvedValue(checks([check({}), check({ name: "lint", jobId: 5, bucket: "passed", state: "SUCCESS" })]));
     rerunCiJob.mockResolvedValue(undefined);
@@ -54,7 +72,7 @@ describe("CiChecksPopover", () => {
     prChecks.mockResolvedValueOnce(checks([check({}), check({ name: "lint", jobId: 5, bucket: "passed", state: "SUCCESS" })]));
     prChecks.mockResolvedValue(
       checks([
-        check({ bucket: "pending", state: "QUEUED", failedSteps: [], durationSecs: null }),
+        check({ bucket: "pending", state: "QUEUED", durationSecs: null }),
         check({ name: "lint", jobId: 5, bucket: "passed", state: "SUCCESS" }),
       ]),
     );

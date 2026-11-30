@@ -1535,9 +1535,8 @@ query PrChecks($owner: String!, $name: String!, $number: Int!) {
                 nodes {
                   __typename
                   ... on CheckRun {
-                    databaseId name status conclusion detailsUrl startedAt completedAt
+                    id databaseId name status conclusion detailsUrl startedAt completedAt
                     isRequired(pullRequestNumber: $number)
-                    steps(first: 100) { nodes { name conclusion } }
                     annotations(first: 10) { nodes { path message annotationLevel } }
                     checkSuite { workflowRun { databaseId workflow { name } } }
                   }
@@ -1616,6 +1615,8 @@ struct ChecksContext {
     is_required: bool,
     // CheckRun
     #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
     database_id: Option<i64>,
     #[serde(default)]
     name: Option<String>,
@@ -1629,8 +1630,6 @@ struct ChecksContext {
     started_at: Option<String>,
     #[serde(default)]
     completed_at: Option<String>,
-    #[serde(default)]
-    steps: Option<StepConn>,
     #[serde(default)]
     annotations: Option<AnnotationConn>,
     #[serde(default)]
@@ -1697,6 +1696,7 @@ pub struct CiAnnotation {
 #[serde(rename_all = "camelCase")]
 pub struct CiCheck {
     pub name: String,
+    pub node_id: Option<String>,
     /// The Actions job id (a CheckRun's `databaseId`), for rerunning just this job.
     pub job_id: Option<i64>,
     /// The workflow run the job belongs to; `None` for app checks and commit statuses.
@@ -1709,8 +1709,6 @@ pub struct CiCheck {
     pub url: Option<String>,
     pub required: bool,
     pub duration_secs: Option<i64>,
-    /// Names of the failed steps (CheckRun only).
-    pub failed_steps: Vec<String>,
     /// FAILURE-level annotations, or the StatusContext description when it failed.
     pub annotations: Vec<CiAnnotation>,
 }
@@ -1760,18 +1758,6 @@ fn checks_from(pr: ChecksPr) -> PrChecks {
             if c.typename == "CheckRun" {
                 let state = c.conclusion.or(c.status);
                 let bucket = check_bucket(state.as_deref());
-                let failed_steps = c
-                    .steps
-                    .map(|s| s.nodes)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|s| {
-                        s.conclusion
-                            .as_deref()
-                            .is_some_and(|c| check_bucket(Some(c)) == CheckBucket::Failed)
-                    })
-                    .map(|s| s.name)
-                    .collect();
                 let annotations = c
                     .annotations
                     .map(|a| a.nodes)
@@ -1788,6 +1774,7 @@ fn checks_from(pr: ChecksPr) -> PrChecks {
                 let run = c.check_suite.and_then(|s| s.workflow_run);
                 CiCheck {
                     name: c.name.unwrap_or_default(),
+                    node_id: c.id,
                     job_id: run.as_ref().and(c.database_id),
                     run_id: run.as_ref().map(|r| r.database_id),
                     workflow: run.and_then(|r| r.workflow).map(|w| w.name),
@@ -1799,7 +1786,6 @@ fn checks_from(pr: ChecksPr) -> PrChecks {
                         c.started_at.as_deref(),
                         c.completed_at.as_deref(),
                     ),
-                    failed_steps,
                     annotations,
                 }
             } else {
@@ -1815,6 +1801,7 @@ fn checks_from(pr: ChecksPr) -> PrChecks {
                     .collect();
                 CiCheck {
                     name: c.context.unwrap_or_default(),
+                    node_id: None,
                     job_id: None,
                     run_id: None,
                     workflow: None,
@@ -1823,7 +1810,6 @@ fn checks_from(pr: ChecksPr) -> PrChecks {
                     url: c.target_url,
                     required: c.is_required,
                     duration_secs: None,
-                    failed_steps: Vec::new(),
                     annotations,
                 }
             }
@@ -1848,6 +1834,61 @@ pub fn pr_checks(owner: &str, name: &str, number: i64) -> AppResult<PrChecks> {
         .and_then(|r| r.pull_request)
         .ok_or_else(|| AppError::Gh(format!("{owner}/{name}#{number} not found")))?;
     Ok(checks_from(pr))
+}
+
+const PR_CHECK_STEPS_QUERY: &str = r#"
+query CheckSteps($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on CheckRun {
+      id
+      steps(first: 100) { nodes { name conclusion } }
+    }
+  }
+}
+"#;
+
+#[derive(Debug, Deserialize)]
+struct CheckStepsData {
+    #[serde(default)]
+    nodes: Vec<Option<CheckStepsNode>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CheckStepsNode {
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    steps: Option<StepConn>,
+}
+
+fn failed_steps_from(data: CheckStepsData) -> HashMap<String, Vec<String>> {
+    data.nodes
+        .into_iter()
+        .flatten()
+        .filter_map(|n| {
+            let failed = n
+                .steps
+                .map(|s| s.nodes)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|s| {
+                    s.conclusion
+                        .as_deref()
+                        .is_some_and(|c| check_bucket(Some(c)) == CheckBucket::Failed)
+                })
+                .map(|s| s.name)
+                .collect();
+            Some((n.id?, failed))
+        })
+        .collect()
+}
+
+pub fn check_failed_steps(ids: &[String]) -> AppResult<HashMap<String, Vec<String>>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let data: CheckStepsData = graphql(PR_CHECK_STEPS_QUERY, serde_json::json!({ "ids": ids }))?;
+    Ok(failed_steps_from(data))
 }
 
 fn remote_ctx(repo: &str) -> GhRepo {
@@ -2897,20 +2938,19 @@ mod tests {
             "contexts": { "nodes": [
               { "__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS",
                 "isRequired": true, "startedAt": "2026-10-21T10:00:00Z", "completedAt": "2026-10-21T10:01:05Z",
-                "steps": { "nodes": [] }, "annotations": { "nodes": [] },
+                "annotations": { "nodes": [] },
                 "checkSuite": { "workflowRun": { "databaseId": 1, "workflow": { "name": "CI" } } } },
-              { "__typename": "CheckRun", "databaseId": 99, "name": "e2e", "status": "COMPLETED", "conclusion": "FAILURE",
+              { "__typename": "CheckRun", "id": "CR_e2e", "databaseId": 99, "name": "e2e", "status": "COMPLETED", "conclusion": "FAILURE",
                 "isRequired": false,
-                "steps": { "nodes": [ { "name": "Set up", "conclusion": "SUCCESS" }, { "name": "Run e2e", "conclusion": "FAILURE" } ] },
                 "annotations": { "nodes": [
                   { "path": ".github", "message": "exit code 1", "annotationLevel": "FAILURE" },
                   { "path": ".github", "message": "deprecated", "annotationLevel": "WARNING" } ] },
                 "checkSuite": { "workflowRun": { "databaseId": 1, "workflow": { "name": "CI" } } } },
               { "__typename": "CheckRun", "name": "build", "status": "IN_PROGRESS", "conclusion": null,
-                "steps": { "nodes": [] }, "annotations": { "nodes": [] }, "checkSuite": { "workflowRun": null } },
+                "annotations": { "nodes": [] }, "checkSuite": { "workflowRun": null } },
               null,
               { "__typename": "CheckRun", "name": "queued", "status": "QUEUED", "conclusion": null, "startedAt": null,
-                "completedAt": null, "steps": null, "annotations": null, "checkSuite": null, "detailsUrl": null },
+                "completedAt": null, "annotations": null, "checkSuite": null, "detailsUrl": null },
               { "__typename": "StatusContext", "context": "sonar", "state": "ERROR", "description": "Quality gate failed",
                 "targetUrl": "https://sonar/x", "isRequired": true }
             ] } } } } ] }
@@ -2922,7 +2962,8 @@ mod tests {
         let names: Vec<_> = out.checks.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["e2e", "sonar", "build", "queued", "lint"]);
         let e2e = &out.checks[0];
-        assert_eq!(e2e.failed_steps, ["Run e2e"]);
+        assert_eq!(e2e.node_id.as_deref(), Some("CR_e2e"));
+        assert_eq!(out.checks[1].node_id, None);
         assert_eq!(
             e2e.annotations,
             [CiAnnotation {
@@ -2938,6 +2979,23 @@ mod tests {
         assert_eq!(out.checks[3].bucket, CheckBucket::Pending);
         assert_eq!(out.checks[4].duration_secs, Some(65));
         assert!(out.checks[4].required);
+    }
+
+    #[test]
+    fn check_steps_keep_only_failed_names_and_skip_null_nodes() {
+        let json = r#"{ "nodes": [
+          { "id": "CR_e2e", "steps": { "nodes": [
+            { "name": "Set up", "conclusion": "SUCCESS" },
+            { "name": "Run e2e", "conclusion": "FAILURE" },
+            { "name": "Upload", "conclusion": "SKIPPED" } ] } },
+          null,
+          { "id": "CR_lint", "steps": null }
+        ] }"#;
+        let data: CheckStepsData = serde_json::from_str(json).expect("parses");
+        let out = failed_steps_from(data);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out["CR_e2e"], ["Run e2e"]);
+        assert!(out["CR_lint"].is_empty());
     }
 
     #[test]

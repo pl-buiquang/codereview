@@ -24,10 +24,18 @@ function open(url: string | null) {
   if (url) void api.openUrl(url);
 }
 
-function CheckRow({ check, onRerun }: { check: CiCheck; onRerun?: (jobId: number) => void }) {
+function CheckRow({
+  check,
+  failedSteps = [],
+  onRerun,
+}: {
+  check: CiCheck;
+  failedSteps?: string[];
+  onRerun?: (jobId: number) => void;
+}) {
   const dur = duration(check.durationSecs);
   const detail = [
-    ...check.failedSteps.map((s) => `Failed step: ${s}`),
+    ...failedSteps.map((s) => `Failed step: ${s}`),
     ...check.annotations.map((a) => (a.path && a.path !== ".github" ? `${a.path}: ${a.message}` : a.message)),
   ];
   return (
@@ -98,6 +106,20 @@ export function CiChecksPopover({
     refetchInterval: (q) => (q.state.data?.checks.some((c) => c.bucket === "pending") ? 15_000 : false),
   });
 
+  const failedIds = [
+    ...new Set(
+      query.data?.checks
+        .filter((c) => c.bucket === "failed" && c.nodeId != null)
+        .map((c) => c.nodeId!) ?? [],
+    ),
+  ].sort();
+  const steps = useQuery({
+    queryKey: ["pr-check-steps", ...failedIds],
+    queryFn: () => api.prCheckSteps(failedIds),
+    enabled: failedIds.length > 0,
+    staleTime: Infinity,
+  });
+
   const rerun = useMutation({
     mutationFn: (req: { runIds: number[]; failedOnly: boolean } | { jobId: number }) =>
       "jobId" in req
@@ -132,7 +154,7 @@ export function CiChecksPopover({
     const top =
       below + height <= window.innerHeight - MARGIN ? below : Math.max(MARGIN, anchor.top - height - 4);
     setPos({ top, left });
-  }, [anchor, query.data, showPassed]);
+  }, [anchor, query.data, steps.data, showPassed]);
 
   const data = query.data;
   const active = data?.checks.filter((c) => c.bucket !== "passed") ?? [];
@@ -202,6 +224,7 @@ export function CiChecksPopover({
                 <CheckRow
                   key={`${c.name}-${i}`}
                   check={c}
+                  failedSteps={c.nodeId ? steps.data?.[c.nodeId] : undefined}
                   onRerun={rerun.isPending ? undefined : (jobId) => rerun.mutate({ jobId })}
                 />
               ))}
