@@ -44,6 +44,7 @@ import type {
   PrActor,
   PrLabel,
   PrMeta,
+  StackNeighbors,
   PrChecks,
   AiProfile,
   AiProfileInput,
@@ -290,6 +291,8 @@ export const api = {
   /** The PR header as last mirrored (instant, possibly stale). */
   mirrorPrMeta: (owner: string, name: string, number: number) =>
     invoke<PrMeta | null>("mirror_pr_meta", { owner, name, number }),
+  prStackNeighbors: (owner: string, name: string, number: number) =>
+    invoke<StackNeighbors>("pr_stack_neighbors", { owner, name, number }),
   setPrDraft: (owner: string, name: string, number: number, draft: boolean) =>
     invoke<void>("set_pr_draft", { owner, name, number, draft }),
   reopenPr: (owner: string, name: string, number: number) =>

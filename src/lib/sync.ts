@@ -27,6 +27,7 @@ const MIRROR_QUERY_KEYS = [
   ["pr-meta-mirror"],
   ["pr-threads-mirror"],
   ["pr-discussion-mirror"],
+  ["pr-stack-mirror"],
   ["reviews"],
 ];
 

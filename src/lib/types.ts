@@ -393,6 +393,17 @@ export interface PrCheck {
   url: string | null;
 }
 
+export interface StackNeighbor {
+  number: number;
+  title: string;
+  isDraft: boolean;
+}
+
+export interface StackNeighbors {
+  prev: StackNeighbor | null;
+  next: StackNeighbor | null;
+}
+
 export interface PrMeta {
   number: number;
   title: string;

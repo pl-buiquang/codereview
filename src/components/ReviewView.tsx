@@ -83,6 +83,7 @@ import { UpdateReviewButton } from "./UpdateReviewButton";
 import { PrMetaPanel, usePrMeta } from "./PrMetaPanel";
 import { ReviewSummaryRow } from "./ReviewSummaryRow";
 import { ReviewSwitcher } from "./ReviewSwitcher";
+import { StackNav } from "./StackNav";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
 import { AutoMergeBadge, CiBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
 import { Icon } from "./icons";
@@ -1840,6 +1841,9 @@ function ReviewHeader({
               ) : prNumber != null ? (
                 <span title="Not tracked on the board"> #{prNumber}</span>
               ) : null}
+              {isPr && owner && name && prNumber != null && (
+                <StackNav owner={owner} name={name} number={prNumber} />
+              )}
             </span>
           )}
         </div>

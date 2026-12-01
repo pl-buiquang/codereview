@@ -650,6 +650,7 @@ query PrMeta($owner: String!, $name: String!, $number: Int!) {
           nodes { number title url state }
         }
       }
+      stack { entries(first: 50) { nodes { pullRequest { __typename ...PrCore } } } }
       labels(first: 50) { nodes { name color } }
       latestReviews(first: 20) { nodes { author { login avatarUrl } state } }
       reviewRequests(first: 30) {
@@ -1208,6 +1209,7 @@ pub fn node_body_images(node_id: &str) -> AppResult<HashMap<String, String>> {
 pub struct PrDetail {
     pub node: crate::mirror::Node,
     pub meta: PrMeta,
+    pub stack_siblings: Vec<crate::mirror::Node>,
 }
 
 /// Fetch a PR's metadata for the review header. Clone-less (owner/name/number).
@@ -1227,10 +1229,23 @@ pub fn pr_detail(owner: &str, name: &str, number: i64) -> AppResult<PrDetail> {
     let default_branch = data
         .pointer("/repository/defaultBranchRef/name")
         .and_then(|v| v.as_str());
+    let stack_siblings = stack_siblings(pr, &node.id);
     Ok(PrDetail {
         node,
         meta: map_pr_meta(raw, default_branch),
+        stack_siblings,
     })
+}
+
+fn stack_siblings(pr: &serde_json::Value, own_id: &str) -> Vec<crate::mirror::Node> {
+    pr.pointer("/stack/entries/nodes")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.get("pullRequest").filter(|v| !v.is_null()))
+        .filter_map(|v| serde_json::from_value::<crate::mirror::Node>(v.clone()).ok())
+        .filter(|n| n.id != own_id)
+        .collect()
 }
 
 /// Flip a PR's draft status. Clone-less (owner/name/number), like `pr_meta`.
@@ -2644,6 +2659,24 @@ mod tests {
             !crate::mirror::PR_FRAGMENT.contains("IssueCore"),
             "GitHub rejects unused fragments"
         );
+    }
+
+    #[test]
+    fn stack_siblings_skip_the_pr_itself_and_empty_entries() {
+        let pr = serde_json::json!({
+            "id": "PR_2",
+            "stack": { "number": 4, "entries": { "nodes": [
+                { "pullRequest": { "__typename": "PullRequest", "id": "PR_1", "number": 1, "title": "a",
+                    "url": "u", "updatedAt": "2024-01-01T00:00:00Z" } },
+                { "pullRequest": { "__typename": "PullRequest", "id": "PR_2", "number": 2, "title": "b",
+                    "url": "u", "updatedAt": "2024-01-01T00:00:00Z" } },
+                { "pullRequest": null }
+            ] } }
+        });
+        let siblings = stack_siblings(&pr, "PR_2");
+        assert_eq!(siblings.len(), 1);
+        assert_eq!(siblings[0].number, 1);
+        assert!(stack_siblings(&serde_json::json!({ "stack": null }), "PR_2").is_empty());
     }
 
     #[test]

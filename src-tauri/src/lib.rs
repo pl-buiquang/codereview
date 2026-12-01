@@ -395,6 +395,7 @@ pub fn run() {
             commands::gh::list_prs,
             commands::gh::pr_meta,
             commands::gh::mirror_pr_meta,
+            commands::gh::pr_stack_neighbors,
             commands::gh::set_pr_draft,
             commands::gh::reopen_pr,
             commands::gh::set_pr_label,

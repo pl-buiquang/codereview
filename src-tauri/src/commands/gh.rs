@@ -63,6 +63,16 @@ pub fn mirror_pr_meta(
     mirror::store::read_pr_meta(&db.0.lock().unwrap(), &owner, &name, number)
 }
 
+#[tauri::command]
+pub fn pr_stack_neighbors(
+    owner: String,
+    name: String,
+    number: i64,
+    db: State<Db>,
+) -> AppResult<mirror::store::StackNeighbors> {
+    mirror::store::read_stack_neighbors(&db.0.lock().unwrap(), &owner, &name, number)
+}
+
 /// `async` for the same reason as `pr_meta`.
 #[tauri::command]
 pub async fn set_pr_draft(owner: String, name: String, number: i64, draft: bool) -> AppResult<()> {

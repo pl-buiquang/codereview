@@ -213,6 +213,9 @@ pub fn upsert_node(conn: &Connection, node: &Node, ts: &str) -> AppResult<()> {
 /// Upsert the PR-header fetch: the node plus body, labels, reviews and checks.
 pub fn upsert_pr_detail(conn: &Connection, detail: &PrDetail, ts: &str) -> AppResult<()> {
     upsert_node(conn, &detail.node, ts)?;
+    for sibling in &detail.stack_siblings {
+        upsert_node(conn, sibling, ts)?;
+    }
     let m = &detail.meta;
     conn.execute(
         "UPDATE gh_pr SET body = ?1 WHERE node_id = ?2",
@@ -314,6 +317,60 @@ pub fn pr_node_id(
     )
     .optional()
     .map_err(Into::into)
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackNeighbor {
+    pub number: i64,
+    pub title: String,
+    pub is_draft: bool,
+}
+
+#[derive(Debug, Default, PartialEq, serde::Serialize)]
+pub struct StackNeighbors {
+    pub prev: Option<StackNeighbor>,
+    pub next: Option<StackNeighbor>,
+}
+
+/// The nearest open PRs below and above this one in its GitHub stack, as last mirrored.
+pub fn read_stack_neighbors(
+    conn: &Connection,
+    owner: &str,
+    name: &str,
+    number: i64,
+) -> AppResult<StackNeighbors> {
+    let Some(id) = pr_node_id(conn, owner, name, number)? else {
+        return Ok(StackNeighbors::default());
+    };
+    let pick = |below: bool| -> AppResult<Option<StackNeighbor>> {
+        let (cmp, order) = if below { ("<", "DESC") } else { (">", "ASC") };
+        conn.query_row(
+            &format!(
+                "SELECT o.number, o.title, o.is_draft FROM gh_pr p
+                 JOIN gh_pr_status s ON s.pr_id = p.node_id
+                 JOIN gh_pr o ON o.repo_id = p.repo_id AND o.node_id != p.node_id
+                 JOIN gh_pr_status os ON os.pr_id = o.node_id AND os.stack_number = s.stack_number
+                 WHERE p.node_id = ?1 AND s.stack_number IS NOT NULL AND o.state = 'open'
+                   AND os.stack_position {cmp} s.stack_position
+                 ORDER BY os.stack_position {order}, os.fetched_at DESC LIMIT 1"
+            ),
+            params![id],
+            |r| {
+                Ok(StackNeighbor {
+                    number: r.get(0)?,
+                    title: r.get(1)?,
+                    is_draft: r.get::<_, i64>(2)? != 0,
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    };
+    Ok(StackNeighbors {
+        prev: pick(true)?,
+        next: pick(false)?,
+    })
 }
 
 fn parse_json<T: serde::de::DeserializeOwned>(s: Option<String>) -> Vec<T> {
@@ -545,6 +602,38 @@ mod tests {
             "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] }
         }))
         .unwrap()
+    }
+
+    fn stacked(id: &str, number: i64, position: Option<i64>, state: &str) -> Node {
+        serde_json::from_value(serde_json::json!({
+            "__typename": "PullRequest", "id": id, "number": number, "title": format!("pr {number}"),
+            "url": "u", "state": state, "merged": state == "MERGED", "updatedAt": "2024-01-01T00:00:00Z",
+            "repository": { "nameWithOwner": "acme/widget" },
+            "stack": position.map(|_| serde_json::json!({ "number": 9 })),
+            "stackEntry": position.map(|p| serde_json::json!({ "position": p }))
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn stack_neighbors_skip_closed_entries_and_stop_at_the_ends() {
+        let conn = open_memory();
+        for n in [
+            stacked("A", 1, Some(1), "OPEN"),
+            stacked("B", 2, Some(2), "MERGED"),
+            stacked("C", 3, Some(3), "OPEN"),
+            stacked("D", 4, Some(4), "OPEN"),
+            stacked("Z", 99, None, "OPEN"),
+        ] {
+            upsert_node(&conn, &n, "now").unwrap();
+        }
+        let at = |n| read_stack_neighbors(&conn, "Acme", "widget", n).unwrap();
+        let nums = |s: StackNeighbors| (s.prev.map(|p| p.number), s.next.map(|p| p.number));
+        assert_eq!(nums(at(3)), (Some(1), Some(4)));
+        assert_eq!(nums(at(1)), (None, Some(3)));
+        assert_eq!(nums(at(4)), (Some(3), None));
+        assert_eq!(nums(at(99)), (None, None));
+        assert_eq!(nums(at(42)), (None, None));
     }
 
     fn count(conn: &Connection, sql: &str) -> i64 {
