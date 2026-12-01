@@ -109,6 +109,7 @@ describe("useSettingsStore", () => {
         "sessionHistoryDays",
         "sessionSummaryDir",
         "sessionSummaryFork",
+        "shortcutOverrides",
         "tmuxSessionName",
         "tmuxTarget",
       ].sort(),
@@ -130,10 +131,25 @@ describe("exportSettings / importSettings", () => {
     s.setFileTestPatterns("");
     const applied = importSettings(json);
     const n = useSettingsStore.getState();
-    expect(applied).toBe(40);
+    expect(applied).toBe(41);
     expect(n.mode).toBe("light");
     expect(n.diffFontSize).toBe(15);
     expect(n.fileTestPatterns).toBe("*.spec.rb");
+  });
+
+  it("round-trips shortcut overrides and drops unknown actions", () => {
+    const s = useSettingsStore.getState();
+    s.setShortcut("stackNext", ["mod+shift+arrowright"]);
+    s.setShortcut("prevFile", []);
+    const json = exportSettings();
+
+    s.resetAllShortcuts();
+    importSettings(json);
+    expect(useSettingsStore.getState().shortcutOverrides).toEqual({ stackNext: ["mod+shift+arrowright"], prevFile: [] });
+
+    importSettings(JSON.stringify({ settings: { shortcutOverrides: { bogus: ["x"], nextFile: ["l", 1] } } }));
+    expect(useSettingsStore.getState().shortcutOverrides).toEqual({ nextFile: ["l"] });
+    s.resetAllShortcuts();
   });
 
   it("round-trips the custom theme and normalizes a malformed one", () => {

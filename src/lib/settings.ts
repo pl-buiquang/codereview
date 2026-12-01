@@ -8,6 +8,7 @@ import type { AutoSync, IgnoreRule } from "./types";
 import type { ActionKind } from "./boardDigest";
 import { DEFAULT_SNOOZE_OPTIONS } from "./snooze";
 import { DEFAULT_LOG_LEVEL, type LogLevel } from "./log";
+import { parseShortcutOverrides, resolveBindings, type Bindings, type ShortcutOverrides } from "./shortcuts";
 
 export type ThemeMode = "dark" | "light" | "system";
 export type ThemeBase = "dark" | "light";
@@ -162,6 +163,7 @@ type PersistedSettings = Pick<
   | "opencodeModelProviders"
   | "sessionSummaryDir"
   | "sessionSummaryFork"
+  | "shortcutOverrides"
 >;
 
 const DEFAULTS: PersistedSettings = {
@@ -206,6 +208,7 @@ const DEFAULTS: PersistedSettings = {
   opencodeModelProviders: "",
   sessionSummaryDir: "",
   sessionSummaryFork: false,
+  shortcutOverrides: {},
 };
 
 const PERSISTED_KEYS = Object.keys(DEFAULTS) as (keyof PersistedSettings)[];
@@ -289,6 +292,7 @@ interface SettingsState {
   sessionSummaryDir: string;
   /** Summarize live sessions by forking them (reuses the prompt cache when warm; cost varies). */
   sessionSummaryFork: boolean;
+  shortcutOverrides: ShortcutOverrides;
   setDirection: (d: ThemeChoice) => void;
   setCustomTheme: (theme: CustomTheme) => void;
   setMode: (m: ThemeMode) => void;
@@ -331,6 +335,9 @@ interface SettingsState {
   setBoardSnoozeOptions: (s: string) => void;
   snoozeCard: (cardId: string, until: number) => void;
   unsnoozeCard: (cardId: string) => void;
+  setShortcut: (actionId: string, combos: string[]) => void;
+  resetShortcut: (actionId: string) => void;
+  resetAllShortcuts: () => void;
 }
 
 const ENUMS: Partial<Record<keyof PersistedSettings, readonly string[]>> = {
@@ -435,6 +442,12 @@ export const useSettingsStore = create<SettingsState>()(
       snoozeCard: (cardId, until) => set((s) => ({ boardSnoozes: { ...s.boardSnoozes, [cardId]: until } })),
       unsnoozeCard: (cardId) =>
         set((s) => ({ boardSnoozes: Object.fromEntries(Object.entries(s.boardSnoozes).filter(([id]) => id !== cardId)) })),
+      setShortcut: (actionId, combos) => set((s) => ({ shortcutOverrides: { ...s.shortcutOverrides, [actionId]: combos } })),
+      resetShortcut: (actionId) =>
+        set((s) => ({
+          shortcutOverrides: Object.fromEntries(Object.entries(s.shortcutOverrides).filter(([id]) => id !== actionId)),
+        })),
+      resetAllShortcuts: () => set({ shortcutOverrides: {} }),
     }),
     {
       name: "codereview-settings",
@@ -447,7 +460,12 @@ export const useSettingsStore = create<SettingsState>()(
       // existed would otherwise come back without it.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<PersistedSettings>;
-        return { ...current, ...p, customTheme: parseCustomTheme(p.customTheme) };
+        return {
+          ...current,
+          ...p,
+          customTheme: parseCustomTheme(p.customTheme),
+          shortcutOverrides: parseShortcutOverrides(p.shortcutOverrides),
+        };
       },
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Record<string, unknown>;
@@ -542,7 +560,12 @@ function sanitizeSettings(source: Record<string, unknown>): Partial<PersistedSet
     const allowed = ENUMS[key];
     if (allowed && !allowed.includes(value as string)) continue;
     // Nested value: normalize field by field instead of trusting its shape.
-    picked[key] = key === "customTheme" ? parseCustomTheme(value) : value;
+    picked[key] =
+      key === "customTheme"
+        ? parseCustomTheme(value)
+        : key === "shortcutOverrides"
+          ? parseShortcutOverrides(value)
+          : value;
   }
   return picked as Partial<PersistedSettings>;
 }
@@ -597,4 +620,8 @@ export const AI_DISABLED_REASON = "AI features are turned off in Settings → AI
 /** Why AI actions are unavailable (for a button's `title`), or null when the switch is on. */
 export function useAiDisabledReason(): string | null {
   return useSettingsStore((s) => s.aiEnabled) ? null : AI_DISABLED_REASON;
+}
+
+export function currentShortcutBindings(): Bindings {
+  return resolveBindings(useSettingsStore.getState().shortcutOverrides);
 }

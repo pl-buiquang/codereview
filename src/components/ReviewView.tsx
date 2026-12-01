@@ -84,13 +84,14 @@ import { PrMetaPanel, usePrMeta } from "./PrMetaPanel";
 import { ReviewSummaryRow } from "./ReviewSummaryRow";
 import { ReviewSwitcher } from "./ReviewSwitcher";
 import { StackNav } from "./StackNav";
+import { actionFor } from "../lib/shortcuts";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
 import { AutoMergeBadge, CiBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
 import { Icon } from "./icons";
 import { AgentSessionItems, KebabMenu } from "./KebabMenu";
 import { githubPrUrl } from "../lib/githubUrl";
 import { useDebouncedCallback } from "../lib/useDebouncedCallback";
-import { parseBotLogins, useAiDisabledReason, useSettingsStore } from "../lib/settings";
+import { currentShortcutBindings, parseBotLogins, useAiDisabledReason, useSettingsStore } from "../lib/settings";
 import { PrConversationRow } from "./PrConversationRow";
 import { autoSyncRefetch } from "../lib/sync";
 import { useUIStore } from "../store";
@@ -830,15 +831,15 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   useEffect(() => {
     if (!isActiveTab) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) {
+      const action = actionFor(e, "review", currentShortcutBindings());
+      if (action === "find") {
         if (filePanePath) return; // the file pane searches its own file
         e.preventDefault();
         setSearchOpen(true);
         searchInputRef.current?.select();
         return;
       }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (searchOpen) {
           setSearchOpen(false);
           return;
@@ -855,15 +856,15 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
       if (isEditableTarget(e.target)) return;
       if (filePanePath || showHelp) {
         // While help is open, only ? toggles it back off.
-        if (e.key === "?" && !filePanePath) setShowHelp(false);
+        if (action === "toggleHelp" && !filePanePath) setShowHelp(false);
         return;
       }
       const jl = jumpListRef.current;
-      switch (e.key) {
-        case "]":
-        case "[": {
+      switch (action) {
+        case "nextFile":
+        case "prevFile": {
           if (!jl || jl.fileCount === 0) return;
-          const delta = e.key === "]" ? 1 : -1;
+          const delta = action === "nextFile" ? 1 : -1;
           const visible =
             visibleFileIdx == null
               ? Array.from({ length: jl.fileCount }, (_, i) => i)
@@ -878,38 +879,38 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           if (next !== jl.activeIndex) jl.jumpTo(next);
           break;
         }
-        case "n":
+        case "nextThread":
           npThreadNav(1);
           break;
-        case "p":
+        case "prevThread":
           npThreadNav(-1);
           break;
-        case "j":
-        case "k": {
+        case "cursorDown":
+        case "cursorUp": {
           const i = jumpListRef.current?.activeIndex ?? 0;
           const prev = cursorFileRef.current;
           if (prev != null && prev !== i) {
             fileKbRef.current.get(prev)?.clearCursor();
           }
-          fileKbRef.current.get(i)?.moveCursor(e.key === "j" ? 1 : -1);
+          fileKbRef.current.get(i)?.moveCursor(action === "cursorDown" ? 1 : -1);
           cursorFileRef.current = i;
           break;
         }
-        case "c": {
+        case "comment": {
           const i = cursorFileRef.current;
           if (i != null) fileKbRef.current.get(i)?.openComposer();
           break;
         }
-        case "b":
+        case "toggleSidebar":
           toggleSidebar();
           break;
-        case "t":
+        case "jumpToFile":
           if (!jl || jl.fileCount === 0) return;
           setFileJumpOpen(true);
           break;
-        case " ": {
+        case "togglePrDetails": {
           // Keep native Space activation on focused controls.
-          if (e.shiftKey || !hasPrMeta) return;
+          if (!hasPrMeta) return;
           if (
             e.target instanceof Element &&
             e.target.closest("button, a, summary, [role=button], [role=checkbox], [role=tab]")
@@ -918,10 +919,10 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           togglePrDetails();
           break;
         }
-        case "'":
+        case "toggleChat":
           toggleChat();
           break;
-        case "?":
+        case "toggleHelp":
           setShowHelp(true);
           break;
         default:
@@ -1842,7 +1843,7 @@ function ReviewHeader({
                 <span title="Not tracked on the board"> #{prNumber}</span>
               ) : null}
               {isPr && owner && name && prNumber != null && (
-                <StackNav owner={owner} name={name} number={prNumber} />
+                <StackNav owner={owner} name={name} number={prNumber} active={isActiveTab} />
               )}
             </span>
           )}

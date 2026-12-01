@@ -15,7 +15,9 @@ import { SettingsView } from "./components/SettingsView";
 import { StatusBar } from "./components/StatusBar";
 import { api } from "./lib/api";
 import { toast } from "./lib/toast";
-import { isCloseTabShortcut, isCommandPaletteShortcut, isEditableTarget, navHistoryDirection, tabSwitchDirection } from "./lib/keyboard";
+import { isCloseTabShortcut, isEditableTarget } from "./lib/keyboard";
+import { actionFor, comboFromEvent, isModified } from "./lib/shortcuts";
+import { currentShortcutBindings } from "./lib/settings";
 import { goBack, goForward, startNavHistory } from "./lib/navHistory";
 import { toggleCommandPalette } from "./lib/commandPalette";
 import { useApplySettings } from "./lib/useApplySettings";
@@ -27,7 +29,7 @@ import { useRoutineEvents } from "./lib/routines";
 import { useImportLegacyAiModels } from "./lib/aiProfiles";
 import { useImageDiffEvents } from "./lib/imageDiff";
 import { brief, log } from "./lib/log";
-import { useUIStore, type Tab } from "./store";
+import { useUIStore, type HomeSection, type Tab } from "./store";
 import type { AiReviewUpdated } from "./lib/types";
 
 const CLOSE_ACTIVE_TAB_EVENT = "close-active-tab";
@@ -52,6 +54,41 @@ function registerCloseTabKeydown() {
   };
   window.addEventListener("keydown", onKey);
   return () => window.removeEventListener("keydown", onKey);
+}
+
+const GO_SECTIONS: Record<string, HomeSection> = {
+  goInbox: "inbox",
+  goBoard: "board",
+  goReviews: "reviews",
+  goSessions: "sessions",
+  goWorktrees: "worktrees",
+  goRepositories: "repositories",
+};
+
+function switchTab(dir: -1 | 1) {
+  const { tabs, activeTabId, setActiveTab } = useUIStore.getState();
+  if (tabs.length < 2) return;
+  const i = Math.max(0, tabs.findIndex((t) => t.id === activeTabId));
+  setActiveTab(tabs[(i + dir + tabs.length) % tabs.length].id);
+}
+
+function runGlobalAction(action: string) {
+  const ui = useUIStore.getState();
+  if (action in GO_SECTIONS) return ui.setHomeSection(GO_SECTIONS[action]);
+  switch (action) {
+    case "palette":
+      return toggleCommandPalette();
+    case "prevTab":
+      return switchTab(-1);
+    case "nextTab":
+      return switchTab(1);
+    case "navBack":
+      return goBack();
+    case "navForward":
+      return goForward();
+    case "openSettings":
+      return ui.openSettingsTab();
+  }
 }
 
 function App() {
@@ -174,38 +211,15 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isCommandPaletteShortcut(e)) return;
-      e.preventDefault();
-      toggleCommandPalette();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const dir = tabSwitchDirection(e);
-      if (dir == null) return;
-      e.preventDefault();
-      const { tabs, activeTabId, setActiveTab } = useUIStore.getState();
-      if (tabs.length < 2) return;
-      const i = Math.max(0, tabs.findIndex((t) => t.id === activeTabId));
-      setActiveTab(tabs[(i + dir + tabs.length) % tabs.length].id);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
     const stop = startNavHistory();
-    const isMac = navigator.userAgent.includes("Mac");
     const onKey = (e: KeyboardEvent) => {
-      const dir = navHistoryDirection(e, isMac);
-      if (dir == null || isEditableTarget(e.target)) return;
+      const action = actionFor(e, "global", currentShortcutBindings());
+      if (action == null) return;
+      const combo = comboFromEvent(e);
+      if (combo && !isModified(combo) && isEditableTarget(e.target)) return;
+      if ((action === "navBack" || action === "navForward") && isEditableTarget(e.target)) return;
       e.preventDefault();
-      if (dir < 0) goBack();
-      else goForward();
+      runGlobalAction(action);
     };
     // Mouse side buttons: 3 = back, 4 = forward.
     const onMouse = (e: MouseEvent) => {

@@ -1,6 +1,6 @@
 # Settings
 
-Open Settings from the app's gear. It has four tabs: **General**, **AI**, **Usage**, **Logs**. Changes apply immediately; there is no save button.
+Open Settings from the app's gear. It has tabs **General**, **Theme**, **Shortcuts**, **AI**, **CLI**, **Usage**, **Logs**. Changes apply immediately; there is no save button.
 
 - Preferences are persisted in the webview's `localStorage` (key `codereview-settings`) and mirrored to `settings.json` in the app-data directory, so a wiped webview store is recovered from the file.
 - Unknown or mistyped values are dropped on load; new settings take their default.
@@ -82,6 +82,16 @@ Two lists of globs, one per line (`#` starts a comment), used to classify change
 ### Environment
 
 Shows the paths found for `git` and `gh` and whether `gh` is authenticated (`gh auth login` if not). The app version is shown at the bottom.
+
+## Shortcuts
+
+Every keyboard shortcut, in three groups: **Global** (anywhere in the app), **Review** (the active review tab) and **Fixed** (not rebindable: ⌘/Ctrl+W from the app menu, ↑/↓ in the graph and diff preview, Esc).
+
+- **+ Add** records the next key combination (Esc cancels). ✕ removes a key, **Reset** restores the action's default, **Reset all** restores every one.
+- Some actions have no default and show "Not set": go to Inbox / Board / Reviews / Sessions / Worktrees / Repositories, open Settings, and previous / next PR in the stack. Give one a key to create a shortcut.
+- A key used by two actions, or by a fixed shortcut, is flagged on both rows. It is still saved, and the first action in the list wins.
+- Single-key shortcuts don't fire while typing in a field. Combinations with ⌘, Ctrl or Alt do, except back / forward.
+- Only changed actions are stored (`shortcutOverrides`), so they go through the settings file, export and import like every other setting. The actions and their defaults are in [`src/lib/shortcuts.ts`](../../src/lib/shortcuts.ts).
 
 ## AI
 

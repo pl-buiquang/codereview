@@ -115,27 +115,30 @@ Each review pins its own `base_sha` / `head_sha` ([ADR 0001](../adr/0001-pin-liv
 
 ## Keyboard shortcuts
 
-From `BINDINGS` in `src/lib/keyboard.ts` (the `?` overlay):
+Defaults from `SHORTCUT_ACTIONS` in `src/lib/shortcuts.ts`. Every one can be rebound in [Settings → Shortcuts](settings.md#shortcuts), and the `?` overlay shows your current keys.
 
 | Keys | Action |
 |---|---|
 | `⌘/Ctrl + P` | Quick access — search reviews |
-| `⌘/Ctrl + W` | Close current tab |
+| `⌘/Ctrl + W` | Close current tab (app menu, fixed) |
+| `Ctrl + PageUp` / `Ctrl + PageDown` | Previous / next tab |
 | `⌘/Alt + ←` / `⌘/Alt + →` | Navigate back / forward |
 | `]` / `[` | Next / previous file |
 | `n` / `p` | Next / previous comment thread |
 | `j` / `k` | Move line cursor down / up (active file) |
 | `c` | Comment on the focused line |
 | `b` | Toggle file list sidebar |
+| `t` | Jump to file |
+| `Space` | Expand / collapse PR details |
+| `'` | Toggle chat panel |
 | `⌘/Ctrl + F` | Find in the diff |
-| `?` | Toggle this help |
-| `Esc` | Close find / help / composer / line cursor |
+| `?` | Toggle shortcut help |
+| `Esc` | Close find / help / composer / line cursor (fixed) |
 
 Notes:
 
-- All of these are wired. `⌘/Ctrl + P` (command palette), `⌘/Ctrl + W` and back/forward are handled in `src/App.tsx`; the back/forward modifier is `⌘` on macOS and `Alt` elsewhere. Mouse side buttons 3 / 4 also go back / forward.
+- Global shortcuts are dispatched in `src/App.tsx`, review ones in `ReviewView.tsx`, and stack previous / next (no default) in `StackNav.tsx`. The back/forward modifier is `⌘` on macOS and `Alt` elsewhere. Mouse side buttons 3 / 4 also go back / forward.
 - Single-key shortcuts do not fire while typing in an input, textarea or editable field.
-- `'` toggles the chat panel but is not listed in the help overlay.
 
 ## Where it lives
 
@@ -146,5 +149,5 @@ Notes:
 - `src/components/ContextPane.tsx`: board-card context tab.
 - `src/lib/diff.ts`: parsing, tokenizing, expand ranges, suggestion fences, large-diff check.
 - `src/lib/staleness.ts`: outdated-comment check.
-- `src/lib/keyboard.ts`: shortcut table and key helpers.
+- `src/lib/shortcuts.ts`: shortcut actions, defaults and key matching; `src/lib/keyboard.ts`: cursor and thread helpers.
 - `src-tauri/src/commands/review.rs`: review/comment commands, `ensure_draft` locking, publish payload.

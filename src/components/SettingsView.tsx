@@ -34,12 +34,14 @@ import { ThemeSection } from "./SettingsThemeSection";
 import { ConversationRulesEditor } from "./SettingsConversationRules";
 import { UsageSection } from "./SettingsUsageSection";
 import { CliSection } from "./SettingsCliSection";
+import { ShortcutsSection } from "./SettingsShortcutsSection";
 
-type SettingsSection = "general" | "theme" | "ai" | "cli" | "usage" | "logs";
+type SettingsSection = "general" | "theme" | "shortcuts" | "ai" | "cli" | "usage" | "logs";
 
 const SECTIONS: { key: SettingsSection; label: string; icon: IconName }[] = [
   { key: "general", label: "General", icon: "gear" },
   { key: "theme", label: "Theme", icon: "palette" },
+  { key: "shortcuts", label: "Shortcuts", icon: "keyboard" },
   { key: "ai", label: "AI", icon: "bot" },
   { key: "cli", label: "CLI", icon: "terminal" },
   { key: "usage", label: "Usage", icon: "flame" },
@@ -796,6 +798,7 @@ export function SettingsView() {
         <div className="settings-content">
           {section === "general" && <GeneralSection />}
           {section === "theme" && <ThemeSection />}
+          {section === "shortcuts" && <ShortcutsSection />}
           {section === "ai" && <AiSection />}
           {section === "cli" && <CliSection />}
           {section === "usage" && <UsageSection />}

@@ -1,42 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  isCloseTabShortcut,
-  isEditableTarget,
-  navHistoryDirection,
-  pickThread,
-  tabSwitchDirection,
-  moveCursorKey,
-} from "./keyboard";
-
-describe("navHistoryDirection", () => {
-  const ev = (key: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>> = {}) => ({
-    key,
-    ctrlKey: false,
-    metaKey: false,
-    altKey: false,
-    shiftKey: false,
-    ...mods,
-  });
-
-  it("uses Cmd+Arrow on macOS", () => {
-    expect(navHistoryDirection(ev("ArrowLeft", { metaKey: true }), true)).toBe(-1);
-    expect(navHistoryDirection(ev("ArrowRight", { metaKey: true }), true)).toBe(1);
-    expect(navHistoryDirection(ev("ArrowLeft", { altKey: true }), true)).toBeNull();
-  });
-
-  it("uses Alt+Arrow elsewhere", () => {
-    expect(navHistoryDirection(ev("ArrowLeft", { altKey: true }), false)).toBe(-1);
-    expect(navHistoryDirection(ev("ArrowRight", { altKey: true }), false)).toBe(1);
-    expect(navHistoryDirection(ev("ArrowLeft", { metaKey: true }), false)).toBeNull();
-  });
-
-  it("ignores plain arrows, other keys and extra modifiers", () => {
-    expect(navHistoryDirection(ev("ArrowLeft"), true)).toBeNull();
-    expect(navHistoryDirection(ev("ArrowUp", { metaKey: true }), true)).toBeNull();
-    expect(navHistoryDirection(ev("ArrowLeft", { metaKey: true, shiftKey: true }), true)).toBeNull();
-    expect(navHistoryDirection(ev("ArrowLeft", { metaKey: true, ctrlKey: true }), true)).toBeNull();
-  });
-});
+import { isCloseTabShortcut, isEditableTarget, pickThread, moveCursorKey } from "./keyboard";
 
 describe("isEditableTarget", () => {
   it("is true for editable fields and elements inside [contenteditable]", () => {
@@ -155,26 +118,5 @@ describe("moveCursorKey", () => {
     expect(moveCursorKey(keys, "z", 1)).toBe("a");
     expect(moveCursorKey([], null, 1)).toBeNull();
     expect(moveCursorKey([], "a", -1)).toBeNull();
-  });
-});
-
-describe("tabSwitchDirection", () => {
-  const ev = (key: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>> = {}) => ({
-    key,
-    ctrlKey: true,
-    metaKey: false,
-    altKey: false,
-    shiftKey: false,
-    ...mods,
-  });
-  it("maps Ctrl+PageUp/PageDown to left/right", () => {
-    expect(tabSwitchDirection(ev("PageUp"))).toBe(-1);
-    expect(tabSwitchDirection(ev("PageDown"))).toBe(1);
-  });
-  it("ignores other keys and extra modifiers", () => {
-    expect(tabSwitchDirection(ev("PageUp", { ctrlKey: false }))).toBeNull();
-    expect(tabSwitchDirection(ev("PageUp", { shiftKey: true }))).toBeNull();
-    expect(tabSwitchDirection(ev("PageUp", { metaKey: true }))).toBeNull();
-    expect(tabSwitchDirection(ev("ArrowLeft"))).toBeNull();
   });
 });

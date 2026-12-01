@@ -1,4 +1,5 @@
-import { BINDINGS } from "../lib/keyboard";
+import { useSettingsStore } from "../lib/settings";
+import { FIXED_SHORTCUTS, SHORTCUT_ACTIONS, formatCombo, resolveBindings } from "../lib/shortcuts";
 
 /**
  * The `?` keyboard-shortcuts overlay. Reuses the existing `.modal-backdrop` /
@@ -7,6 +8,12 @@ import { BINDINGS } from "../lib/keyboard";
  * here, so there is no window listener in this component.
  */
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {
+  const overrides = useSettingsStore((s) => s.shortcutOverrides);
+  const bindings = resolveBindings(overrides);
+  const rows = [
+    ...SHORTCUT_ACTIONS.filter((a) => bindings[a.id].length > 0).map((a) => ({ label: a.label, keys: bindings[a.id] })),
+    ...FIXED_SHORTCUTS,
+  ];
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal shortcut-help" onClick={(e) => e.stopPropagation()}>
@@ -17,17 +24,18 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div className="shortcut-help-rows">
-          {BINDINGS.map((b) => (
-            <div className="shortcut-help-row" key={b.description}>
+          {rows.map((r) => (
+            <div className="shortcut-help-row" key={r.label}>
               <span className="shortcut-help-keys">
-                {b.keys.map((k) => (
-                  <kbd key={k}>{k}</kbd>
+                {r.keys.map((k) => (
+                  <kbd key={k}>{formatCombo(k)}</kbd>
                 ))}
               </span>
-              <span className="shortcut-help-desc">{b.description}</span>
+              <span className="shortcut-help-desc">{r.label}</span>
             </div>
           ))}
         </div>
+        <p className="muted shortcut-help-footer">Change these in Settings → Shortcuts.</p>
       </div>
     </div>
   );

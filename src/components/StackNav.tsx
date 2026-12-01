@@ -1,12 +1,25 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { parseRepoBasePaths, useSettingsStore } from "../lib/settings";
+import { currentShortcutBindings, parseRepoBasePaths, useSettingsStore } from "../lib/settings";
+import { isEditableTarget } from "../lib/keyboard";
+import { actionFor } from "../lib/shortcuts";
 import { toast } from "../lib/toast";
 import { useUIStore } from "../store";
 import type { StackNeighbor } from "../lib/types";
 import { Icon } from "./icons";
 
-export function StackNav({ owner, name, number }: { owner: string; name: string; number: number }) {
+export function StackNav({
+  owner,
+  name,
+  number,
+  active = true,
+}: {
+  owner: string;
+  name: string;
+  number: number;
+  active?: boolean;
+}) {
   const queryClient = useQueryClient();
   const openReview = useUIStore((s) => s.openReview);
   const repoBasePaths = useSettingsStore((s) => s.repoBasePaths);
@@ -22,6 +35,23 @@ export function StackNav({ owner, name, number }: { owner: string; name: string;
     },
     onError: (e, n) => toast.error(`Failed to open PR #${n}: ${String(e)}`),
   });
+  const prev = data?.prev?.number;
+  const next = data?.next?.number;
+  const pending = open.isPending;
+  const mutate = open.mutate;
+  useEffect(() => {
+    if (!active || (prev == null && next == null)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (pending || isEditableTarget(e.target)) return;
+      const action = actionFor(e, "review", currentShortcutBindings());
+      const target = action === "stackPrev" ? prev : action === "stackNext" ? next : undefined;
+      if (target == null) return;
+      e.preventDefault();
+      mutate(target);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, prev, next, pending, mutate]);
   if (!data?.prev && !data?.next) return null;
   const button = (pr: StackNeighbor | null, label: string, rotate: string) =>
     pr && (

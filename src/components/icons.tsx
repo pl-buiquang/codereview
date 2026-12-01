@@ -6,6 +6,7 @@ import type { CSSProperties, ReactNode } from "react";
  */
 export type IconName =
   | "menu"
+  | "keyboard"
   | "home"
   | "x"
   | "plus"
@@ -248,6 +249,12 @@ const STROKE: Record<Exclude<IconName, "dot" | "kebab">, ReactNode> = {
     </>
   ),
   pin: <path d="M9.8 2.2 13.8 6.2l-1.6.6-2.4 2.4.4 2.6-.9.9-3.1-3.1-3.6 3.6M6 5.6l.9-.9 2.6.4 2.4-2.4" />,
+  keyboard: (
+    <>
+      <rect x="1.5" y="4" width="13" height="8" rx="1.2" />
+      <path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M4.5 9.5h7" />
+    </>
+  ),
   terminal: (
     <>
       <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.2" />
