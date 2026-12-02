@@ -104,7 +104,7 @@ cr comment publish-replies 12
 | `cr inbox restore <ref>` | Bring an archived item back to New |
 | `cr inbox sync` (alias `refresh`) | Sync the inbox only |
 | `cr board list [--lane backlog\|in_progress\|submitted\|reviews\|done]` | Cards by lane |
-| `cr board show <ref> \| --here` | One card. `--here` resolves it from the current repo and branch (the branch's open PR, else an `issue-<n>` branch's issue) |
+| `cr board show <ref> \| --here` | One card (`<ref>` = GitHub URL, `owner/repo#n` or the card link `codereview://board/<owner>/<name>/<number>`). `--here` resolves it from the current repo and branch (the branch's open PR, else an `issue-<n>` branch's issue) |
 | `cr board track <ref>` | Track an issue or PR |
 | `cr board link <issue-card-id> <pr-ref>` | Link a PR to a backlog issue card (ids from `cr board list --json`) |
 | `cr board sync` (alias `refresh`) | Sync the board only |

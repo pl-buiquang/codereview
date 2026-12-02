@@ -71,7 +71,7 @@ also controls whether Done cards count in the filter numbers.
 
 ### Card contents
 
-- Title (opens GitHub; right-click copies the link), repo (opens the repository in the app, or on
+- Title (opens GitHub; right-click copies the GitHub link or the card link), repo (opens the repository in the app, or on
   GitHub if it isn't added), status border colour (side configurable in Settings).
 - PR badges: CI, mergeable, stack position, merge state (behind, conflicting), auto-merge method,
   pending review threads.
@@ -79,6 +79,9 @@ also controls whether Done cards count in the filter numbers.
 - **Stack badge**: shows the PR's place in a stack; clicking it filters the Board to that stack and
   sorts it by stack position.
 - Time since last update.
+- **Copy card link** (PR and issue menus, title right-click): copies
+  `codereview://board/<owner>/<name>/<number>`. Opening it shows the card on the Board, and every
+  `cr board` command accepts it as a reference.
 
 ### Metadata
 

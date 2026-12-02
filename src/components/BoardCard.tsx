@@ -348,6 +348,9 @@ function PrActionsMenu({
             <button role="menuitem" onClick={run(() => copyCardUrl(card.url))}>
               Copy GitHub link
             </button>
+            <button role="menuitem" onClick={run(() => copyCardLink(card))}>
+              Copy card link
+            </button>
             <hr className="btn-split-menu-separator" />
             <button
               role="menuitem"
@@ -449,6 +452,17 @@ function PrActionsMenu({
         );
       }}
     </KebabMenu>
+  );
+}
+
+export function cardDeepLink(card: Pick<BoardCardT, "repo" | "number">): string {
+  return `codereview://board/${card.repo}/${card.number}`;
+}
+
+function copyCardLink(card: BoardCardT) {
+  navigator.clipboard.writeText(cardDeepLink(card)).then(
+    () => toast.info("Card link copied to clipboard"),
+    (e) => toast.error(`Could not copy link: ${String(e)}`),
   );
 }
 
@@ -605,6 +619,15 @@ export function BoardCard({
               >
                 Copy GitHub link
               </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setTitleMenuOpen(false);
+                  copyCardLink(card);
+                }}
+              >
+                Copy card link
+              </button>
             </div>
           )}
         </span>
@@ -623,6 +646,15 @@ export function BoardCard({
                   }}
                 >
                   Copy GitHub link
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    copyCardLink(card);
+                  }}
+                >
+                  Copy card link
                 </button>
                 <button
                   role="menuitem"

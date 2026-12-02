@@ -179,6 +179,16 @@ pub fn parse_ref(s: &str) -> AppResult<(String, String, i64)> {
             return Err(AppError::Other(format!("invalid GitHub URL: {s}")));
         }
     }
+    if let Some(rest) = s.strip_prefix("codereview://board/") {
+        if let [owner, name, number] = rest.trim_end_matches('/').split('/').collect::<Vec<_>>()[..]
+        {
+            let number: i64 = number
+                .parse()
+                .map_err(|_| AppError::Other(format!("invalid card link: {s}")))?;
+            return Ok((owner.to_string(), name.to_string(), number));
+        }
+        return Err(AppError::Other(format!("invalid card link: {s}")));
+    }
     if let Some((repo_part, num_part)) = s.split_once('#') {
         if let Some((owner, name)) = repo_part.split_once('/') {
             let number: i64 = num_part
@@ -373,6 +383,12 @@ mod tests {
             parse_ref("acme/widget#42").unwrap(),
             ("acme".into(), "widget".into(), 42)
         );
+        assert_eq!(
+            parse_ref("codereview://board/acme/widget/42").unwrap(),
+            ("acme".into(), "widget".into(), 42)
+        );
+        assert!(parse_ref("codereview://board/acme/widget").is_err());
+        assert!(parse_ref("codereview://board/acme/widget/x").is_err());
         assert!(parse_ref("not a ref").is_err());
         assert!(parse_ref("https://example.com/acme/widget/issues/42").is_err());
     }

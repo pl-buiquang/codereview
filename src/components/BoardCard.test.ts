@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BoardCard, BoardMeta } from "../lib/types";
-import { cardIsUntagged } from "./BoardCard";
+import { cardDeepLink, cardIsUntagged } from "./BoardCard";
 
 const meta = (kind: BoardMeta["kind"], tag: string | null = null) => ({ kind, tag }) as BoardMeta;
 const card = (own: BoardMeta[], inherited: BoardMeta[] = []) =>
@@ -21,5 +21,11 @@ describe("cardIsUntagged", () => {
 
   it("is false when the linked issue carries a note", () => {
     expect(cardIsUntagged(card([], [meta("note", "plan")]))).toBe(false);
+  });
+});
+
+describe("cardDeepLink", () => {
+  it("builds the board deep link from the repo and number", () => {
+    expect(cardDeepLink({ repo: "acme/widget", number: 42 })).toBe("codereview://board/acme/widget/42");
   });
 });
