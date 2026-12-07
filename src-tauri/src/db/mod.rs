@@ -68,6 +68,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0049_comment_ai_coverage_tag.sql"),
     include_str!("migrations/0050_routine_run_seen.sql"),
     include_str!("migrations/0051_comment_publish.sql"),
+    include_str!("migrations/0052_inbox_search.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -312,6 +313,34 @@ mod tests {
             .unwrap();
         let both = (Some("base1".to_string()), Some("head1".to_string()));
         assert_eq!(pins, vec![both.clone(), both, (None, None)]);
+    }
+
+    #[test]
+    fn migration_0052_replaces_the_global_discovery_marker_with_inbox_search() {
+        let conn = Connection::open_in_memory().unwrap();
+        for script in &MIGRATIONS[..51] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 51_i64).unwrap();
+        conn.execute_batch(
+            "INSERT INTO meta (key, value) VALUES ('last_complete_discovery_at', 't1'), ('last_discovery_at', 't1');",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let keys: Vec<String> = conn
+            .prepare("SELECT key FROM meta WHERE key LIKE '%discovery_at' ORDER BY key")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(keys, ["last_discovery_at"]);
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM inbox_search", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[test]

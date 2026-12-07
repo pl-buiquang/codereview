@@ -304,7 +304,7 @@ pub struct ItemRow {
     pub archive_cause: Option<String>,
     pub state_at: String,
     pub author_is_bot: bool,
-    /// A New item no search in the last complete discovery still found.
+    /// A New item whose every reason was missing from its search's last complete run.
     pub stale: bool,
     /// When it was marked viewed or triaged; a New item without it counts in the badge.
     pub viewed_at: Option<String>,

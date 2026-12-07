@@ -134,9 +134,11 @@ Glossary of domain terms used in this app.
 - **Track** — put an item on the Board. Also what *Open as review* does. The entry leaves New.
 - **Reason** — why GitHub surfaced an item: `assigned`, `direct_review`, `mention`, `team_review`
   or `author`. An archived entry returns to New only when it gains a reason it didn't have, or
-  one that lapsed and came back (re-requested as reviewer). Activity on the item never brings it back.
-- **Stale** — a New entry that no search of the last complete discovery still found (the review
-  request was withdrawn, the user was unassigned). It stays in New, marked, until triaged.
+  one that lapsed and came back (re-requested as reviewer). A reason lapses only when its own search
+  fetched every match without it; a search that failed or hit its result cap proves nothing. Activity
+  on the item never brings it back.
+- **Stale** — a New entry whose every reason was missing from its search's last complete run (the
+  review request was withdrawn, the user was unassigned). It stays in New, marked, until triaged.
 - **Bot** — an item authored by a GitHub Bot account, or by a login in the Settings bot list.
   A filter on the Inbox, not a tab.
 - **Activity event** _(future)_ — something that happened on a tracked item (CI changed, a

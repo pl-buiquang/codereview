@@ -572,7 +572,7 @@ export interface InboxItem {
   state_at: string;
   /** GitHub reports the author as a Bot. */
   author_is_bot: boolean;
-  /** A New item no search in the last complete discovery still found. */
+  /** A New item whose every reason was missing from its search's last complete run. */
   stale: boolean;
   /** When it was marked read or triaged; a New item without it is unread and counts in the badge. */
   viewed_at: string | null;

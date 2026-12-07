@@ -45,8 +45,8 @@ pub(crate) fn set_meta(conn: &Connection, key: &str, value: &str) -> AppResult<(
 
 /// An inbox entry joined with its mirrored facts, in the `ItemRow` shape. An
 /// entry whose facts aren't mirrored yet renders as a placeholder until the
-/// next sync fetches it. `stale` marks a New item that no search in the last
-/// complete discovery still found.
+/// next sync fetches it. `stale` marks a New item whose every reason was
+/// missing from its search's last complete run.
 const ITEM_VIEW: &str = "(
     SELECT e.id, e.type,
         COALESCE(p.number, i.number, 0) AS number,
@@ -67,9 +67,13 @@ const ITEM_VIEW: &str = "(
         e.state AS inbox_state, e.archive_cause, COALESCE(e.state_at, e.first_seen_at) AS state_at,
         e.first_seen_at, e.viewed_at, e.forgotten_at, COALESCE(u.is_bot, 0) AS author_is_bot,
         CASE WHEN e.state = 'new'
-              AND (SELECT value FROM meta WHERE key = 'last_complete_discovery_at') IS NOT NULL
-              AND NOT EXISTS (SELECT 1 FROM item_reasons x WHERE x.item_id = e.id
-                              AND x.last_seen_at >= (SELECT value FROM meta WHERE key = 'last_complete_discovery_at'))
+              AND EXISTS (SELECT 1 FROM item_reasons x WHERE x.item_id = e.id)
+              AND NOT EXISTS (SELECT 1 FROM item_reasons x
+                              LEFT JOIN inbox_search q ON q.reason = x.reason AND q.detail = x.detail
+                                                      AND q.item_type = e.type
+                              WHERE x.item_id = e.id
+                                AND (q.last_complete_at IS NULL OR x.last_seen_at IS NULL
+                                     OR x.last_seen_at >= q.last_complete_at))
              THEN 1 ELSE 0 END AS stale,
         COALESCE(p.fetched_at, i.fetched_at, e.first_seen_at) AS last_refreshed
     FROM inbox_entry e
@@ -96,16 +100,50 @@ pub(crate) fn upsert_entry(conn: &Connection, node: &Node, ts: &str) -> AppResul
     Ok(())
 }
 
+/// When each search last fetched every match, keyed by `SearchKey`.
+pub(crate) type SearchCompletions = HashMap<inbox::SearchKey, String>;
+
+pub(crate) fn load_search_completions(conn: &Connection) -> AppResult<SearchCompletions> {
+    let mut stmt =
+        conn.prepare("SELECT reason, detail, item_type, last_complete_at FROM inbox_search")?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            inbox::SearchKey {
+                reason: r.get(0)?,
+                detail: r.get(1)?,
+                item_type: r.get(2)?,
+            },
+            r.get::<_, String>(3)?,
+        ))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn mark_search_complete(
+    conn: &Connection,
+    key: &inbox::SearchKey,
+    ts: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO inbox_search (reason, detail, item_type, last_complete_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(reason, detail, item_type) DO UPDATE SET last_complete_at = excluded.last_complete_at",
+        params![key.reason, key.detail, key.item_type, ts],
+    )?;
+    Ok(())
+}
+
 /// Record the reasons a discovery found for an item. A reason that is new, or
-/// that lapsed (not found since `prev_discovery`, the last complete one) and
-/// is back, brings an archived item back to New and makes it unviewed again,
-/// unless it was archived and forgotten. Reasons that stop matching are kept so
-/// the item can show as stale.
+/// that lapsed (its own search fetched every match since the reason was last
+/// seen, without it) and is back, brings an archived item back to New and makes
+/// it unviewed again, unless it was archived and forgotten. A search that failed
+/// or was cut short proves nothing, so it never makes a reason lapse. Reasons
+/// that stop matching are kept so the item can show as stale.
 pub(crate) fn record_reasons(
     conn: &Connection,
     item_id: &str,
+    item_type: &str,
     reasons: &[inbox::Reason],
-    prev_discovery: Option<&str>,
+    completions: &SearchCompletions,
     ts: &str,
 ) -> AppResult<()> {
     let mut gained = false;
@@ -117,9 +155,14 @@ pub(crate) fn record_reasons(
                 |row| row.get(0),
             )
             .optional()?;
-        let lapsed = match (&seen, prev_discovery) {
+        let complete_at = completions.get(&inbox::SearchKey {
+            reason: r.reason.clone(),
+            detail: r.detail.clone(),
+            item_type: item_type.to_string(),
+        });
+        let lapsed = match (&seen, complete_at) {
             (None, _) => true,
-            (Some(last), Some(prev)) => last.as_deref().is_none_or(|l| l < prev),
+            (Some(last), Some(done)) => last.as_deref().is_none_or(|l| l < done.as_str()),
             (Some(_), None) => false,
         };
         gained |= lapsed;
@@ -516,6 +559,48 @@ mod tests {
         }
     }
 
+    fn item_type(id: &str) -> &'static str {
+        if id.starts_with("PR_") {
+            "pr"
+        } else {
+            "issue"
+        }
+    }
+
+    fn key(reason: &str, item_type: &str) -> inbox::SearchKey {
+        inbox::SearchKey {
+            reason: reason.into(),
+            detail: String::new(),
+            item_type: item_type.into(),
+        }
+    }
+
+    /// A discovery finding `reasons` for `id`, after every search of the item's
+    /// type last fetched all its matches at `prev`.
+    fn seen(
+        conn: &Connection,
+        id: &str,
+        reasons: &[inbox::Reason],
+        prev: Option<&str>,
+        ts: &str,
+    ) -> AppResult<()> {
+        let completions: SearchCompletions = prev
+            .map(|p| {
+                [
+                    "assigned",
+                    "direct_review",
+                    "mention",
+                    "author",
+                    "team_review",
+                ]
+                .into_iter()
+                .map(|r| (key(r, item_type(id)), p.to_string()))
+                .collect()
+            })
+            .unwrap_or_default();
+        record_reasons(conn, id, item_type(id), reasons, &completions, ts)
+    }
+
     fn state_of(conn: &Connection, id: &str) -> String {
         conn.query_row(
             "SELECT state FROM inbox_entry WHERE id = ?1",
@@ -539,9 +624,9 @@ mod tests {
         entry(&conn, "PR_mine", "pr");
         entry(&conn, "I_mine", "issue");
         entry(&conn, "PR_review", "pr");
-        record_reasons(&conn, "PR_mine", &[reason("author")], None, "t1").unwrap();
-        record_reasons(&conn, "I_mine", &[reason("author")], None, "t1").unwrap();
-        record_reasons(&conn, "PR_review", &[reason("direct_review")], None, "t1").unwrap();
+        seen(&conn, "PR_mine", &[reason("author")], None, "t1").unwrap();
+        seen(&conn, "I_mine", &[reason("author")], None, "t1").unwrap();
+        seen(&conn, "PR_review", &[reason("direct_review")], None, "t1").unwrap();
         let mut ids = new_ids(&conn);
         ids.sort();
         assert_eq!(ids, ["I_mine", "PR_review"]);
@@ -556,16 +641,16 @@ mod tests {
     fn archived_item_returns_only_on_a_new_or_lapsed_reason() {
         let conn = open_memory();
         entry(&conn, "PR_1", "pr");
-        record_reasons(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
         archive_item_impl(&conn, "PR_1").unwrap();
         assert_eq!(state_of(&conn, "PR_1"), "archived");
 
         // Same reason found again in the next complete discovery: stays archived.
-        record_reasons(&conn, "PR_1", &[reason("mention")], Some("t1"), "t2").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], Some("t1"), "t2").unwrap();
         assert_eq!(state_of(&conn, "PR_1"), "archived");
 
         // A reason it didn't have before brings it back.
-        record_reasons(
+        seen(
             &conn,
             "PR_1",
             &[reason("mention"), reason("direct_review")],
@@ -577,13 +662,13 @@ mod tests {
 
         // A reason that lapsed (missed by the last complete discovery) and returned counts as new.
         archive_item_impl(&conn, "PR_1").unwrap();
-        record_reasons(&conn, "PR_1", &[reason("mention")], Some("t3"), "t4").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], Some("t3"), "t4").unwrap();
         assert_eq!(
             state_of(&conn, "PR_1"),
             "archived",
             "mention was seen at t3"
         );
-        record_reasons(&conn, "PR_1", &[reason("direct_review")], Some("t4"), "t5").unwrap();
+        seen(&conn, "PR_1", &[reason("direct_review")], Some("t4"), "t5").unwrap();
         assert_eq!(
             state_of(&conn, "PR_1"),
             "new",
@@ -604,7 +689,7 @@ mod tests {
     fn viewed_item_stays_new_until_a_new_reason_unviews_it() {
         let conn = open_memory();
         entry(&conn, "PR_1", "pr");
-        record_reasons(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
         assert!(viewed_at(&conn, "PR_1").is_none());
         mark_item_viewed_impl(&conn, "PR_1").unwrap();
         let first = viewed_at(&conn, "PR_1");
@@ -617,12 +702,12 @@ mod tests {
         );
         assert_eq!(new_ids(&conn), ["PR_1"], "viewed items stay on the New tab");
 
-        record_reasons(&conn, "PR_1", &[reason("mention")], Some("t1"), "t2").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], Some("t1"), "t2").unwrap();
         assert!(
             viewed_at(&conn, "PR_1").is_some(),
             "same reason again keeps it viewed"
         );
-        record_reasons(
+        seen(
             &conn,
             "PR_1",
             &[reason("mention"), reason("direct_review")],
@@ -666,11 +751,11 @@ mod tests {
     fn forgotten_item_stays_archived_on_a_new_reason_until_restored() {
         let conn = open_memory();
         entry(&conn, "PR_1", "pr");
-        record_reasons(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
         forget_item_impl(&conn, "PR_1").unwrap();
         assert_eq!(state_of(&conn, "PR_1"), "archived");
 
-        record_reasons(
+        seen(
             &conn,
             "PR_1",
             &[reason("mention"), reason("direct_review")],
@@ -699,7 +784,7 @@ mod tests {
 
         // A plain archive afterwards resurfaces again.
         archive_item_impl(&conn, "PR_1").unwrap();
-        record_reasons(&conn, "PR_1", &[reason("team_review")], Some("t2"), "t3").unwrap();
+        seen(&conn, "PR_1", &[reason("team_review")], Some("t2"), "t3").unwrap();
         assert_eq!(state_of(&conn, "PR_1"), "new");
     }
 
@@ -708,7 +793,7 @@ mod tests {
         let conn = open_memory();
         entry(&conn, "PR_1", "pr");
         set_inbox_state(&conn, "PR_1", "tracked", None).unwrap();
-        record_reasons(&conn, "PR_1", &[reason("direct_review")], None, "t1").unwrap();
+        seen(&conn, "PR_1", &[reason("direct_review")], None, "t1").unwrap();
         assert_eq!(state_of(&conn, "PR_1"), "tracked");
         assert!(new_ids(&conn).is_empty());
     }
@@ -718,8 +803,8 @@ mod tests {
         let conn = open_memory();
         entry(&conn, "PR_1", "pr");
         entry(&conn, "PR_2", "pr");
-        record_reasons(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
-        record_reasons(&conn, "PR_2", &[reason("mention")], None, "t1").unwrap();
+        seen(&conn, "PR_1", &[reason("mention")], None, "t1").unwrap();
+        seen(&conn, "PR_2", &[reason("mention")], None, "t1").unwrap();
         set_inbox_state(&conn, "PR_2", "tracked", None).unwrap();
         assert!(archive_closed_item(&conn, "PR_1", "t2").unwrap());
         assert!(!archive_closed_item(&conn, "PR_2", "t2").unwrap());
@@ -767,7 +852,7 @@ mod tests {
         let conn = open_memory();
         entry(&conn, "I_1", "issue");
         entry(&conn, "I_2", "issue");
-        record_reasons(
+        seen(
             &conn,
             "I_1",
             &[reason("assigned")],
@@ -775,7 +860,7 @@ mod tests {
             "2024-01-01T00:00:00Z",
         )
         .unwrap();
-        record_reasons(
+        seen(
             &conn,
             "I_2",
             &[reason("assigned")],
@@ -799,7 +884,7 @@ mod tests {
         );
 
         // Next complete discovery finds only I_1.
-        record_reasons(
+        seen(
             &conn,
             "I_1",
             &[reason("assigned")],
@@ -807,7 +892,80 @@ mod tests {
             "2024-01-02T00:00:00Z",
         )
         .unwrap();
-        set_meta(&conn, "last_complete_discovery_at", "2024-01-02T00:00:00Z").unwrap();
+        mark_search_complete(&conn, &key("assigned", "issue"), "2024-01-02T00:00:00Z").unwrap();
         assert_eq!(stale(&conn), [("I_1".into(), false), ("I_2".into(), true)]);
+    }
+
+    #[test]
+    fn only_a_completed_search_of_the_same_reason_and_type_makes_a_reason_lapse() {
+        let conn = open_memory();
+        entry(&conn, "I_1", "issue");
+        seen(&conn, "I_1", &[reason("assigned")], None, "t1").unwrap();
+        archive_item_impl(&conn, "I_1").unwrap();
+
+        // t2: the issue assigned search lost a page, so I_1 was missed and only
+        // the PR assigned search completed.
+        let mut completions = SearchCompletions::new();
+        completions.insert(key("assigned", "pr"), "t2".into());
+        completions.insert(key("mention", "issue"), "t2".into());
+        record_reasons(
+            &conn,
+            "I_1",
+            "issue",
+            &[reason("assigned")],
+            &completions,
+            "t3",
+        )
+        .unwrap();
+        assert_eq!(
+            state_of(&conn, "I_1"),
+            "archived",
+            "a missed result in an incomplete search is not a lapse"
+        );
+
+        // t4: the issue assigned search completes without I_1; t5 finds it again.
+        completions.insert(key("assigned", "issue"), "t4".into());
+        record_reasons(
+            &conn,
+            "I_1",
+            "issue",
+            &[reason("assigned")],
+            &completions,
+            "t5",
+        )
+        .unwrap();
+        assert_eq!(state_of(&conn, "I_1"), "new");
+    }
+
+    #[test]
+    fn an_incomplete_search_never_makes_an_item_stale() {
+        let conn = open_memory();
+        entry(&conn, "I_1", "issue");
+        seen(
+            &conn,
+            "I_1",
+            &[reason("assigned"), reason("author")],
+            None,
+            "t1",
+        )
+        .unwrap();
+        mark_search_complete(&conn, &key("assigned", "issue"), "t2").unwrap();
+        let stale = list_inbox_impl(&conn).unwrap()[0].item.stale;
+        assert!(
+            !stale,
+            "the author search never completed, so author may still match"
+        );
+        mark_search_complete(&conn, &key("author", "issue"), "t2").unwrap();
+        assert!(list_inbox_impl(&conn).unwrap()[0].item.stale);
+    }
+
+    #[test]
+    fn search_completions_round_trip() {
+        let conn = open_memory();
+        mark_search_complete(&conn, &key("mention", "pr"), "t1").unwrap();
+        mark_search_complete(&conn, &key("mention", "pr"), "t2").unwrap();
+        let c = load_search_completions(&conn).unwrap();
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[&key("mention", "pr")], "t2");
     }
 }

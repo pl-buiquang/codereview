@@ -14,7 +14,7 @@ use crate::error::AppResult;
 use crate::gh;
 use crate::mirror::{self, Node};
 
-const PER_SEARCH_LIMIT: i64 = 50;
+const PER_SEARCH_LIMIT: i64 = 100;
 const TEAM_LIMIT: usize = 20;
 const SEARCH_CONCURRENCY: usize = 8;
 /// Cached viewer (login + teams) is considered fresh for 24h.
@@ -206,23 +206,38 @@ struct SearchTask {
     query: String,
     reason: &'static str,
     detail: String,
+    item_type: &'static str,
+}
+
+/// A search that fetched every match: a reason of `item_type` it didn't return
+/// no longer matches.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SearchKey {
+    pub reason: String,
+    pub detail: String,
+    pub item_type: String,
 }
 
 fn build_search_tasks(viewer: &ViewerInfo, scope: Option<&str>) -> Vec<SearchTask> {
     let mut tasks = vec![
-        ("is:issue is:open assignee:@me", "assigned"),
-        ("is:pr is:open assignee:@me", "assigned"),
-        ("is:pr is:open user-review-requested:@me", "direct_review"),
-        ("is:issue is:open mentions:@me", "mention"),
-        ("is:pr is:open mentions:@me", "mention"),
-        ("is:issue is:open author:@me", "author"),
-        ("is:pr is:open author:@me", "author"),
+        ("is:issue is:open assignee:@me", "assigned", "issue"),
+        ("is:pr is:open assignee:@me", "assigned", "pr"),
+        (
+            "is:pr is:open user-review-requested:@me",
+            "direct_review",
+            "pr",
+        ),
+        ("is:issue is:open mentions:@me", "mention", "issue"),
+        ("is:pr is:open mentions:@me", "mention", "pr"),
+        ("is:issue is:open author:@me", "author", "issue"),
+        ("is:pr is:open author:@me", "author", "pr"),
     ]
     .into_iter()
-    .map(|(q, reason)| SearchTask {
+    .map(|(q, reason, item_type)| SearchTask {
         query: scoped(scope, q),
         reason,
         detail: String::new(),
+        item_type,
     })
     .collect::<Vec<_>>();
 
@@ -234,16 +249,19 @@ fn build_search_tasks(viewer: &ViewerInfo, scope: Option<&str>) -> Vec<SearchTas
             ),
             reason: "team_review",
             detail: team.clone(),
+            item_type: "pr",
         });
     }
     tasks
 }
 
-/// `None` when the search failed, so the caller knows the results are partial.
-fn run_search(task: &SearchTask) -> Option<Vec<ReasonedNode>> {
+/// The search's results, and whether it fetched every match (false when it
+/// failed, hit the limit or lost a later page).
+fn run_search(task: &SearchTask) -> (Vec<ReasonedNode>, bool) {
     match mirror::fetch::search(&task.query, PER_SEARCH_LIMIT) {
-        Ok(nodes) => Some(
-            nodes
+        Ok(result) => (
+            result
+                .nodes
                 .into_iter()
                 .map(|node| ReasonedNode {
                     node,
@@ -253,25 +271,48 @@ fn run_search(task: &SearchTask) -> Option<Vec<ReasonedNode>> {
                     }],
                 })
                 .collect(),
+            result.exhaustive,
         ),
         Err(e) => {
             crate::logging::warn(&format!("[inbox.search] q={:?} failed: {e}", task.query));
-            None
+            (Vec::new(), false)
         }
     }
 }
 
-/// Fan out all attention searches concurrently and merge them. The flag is
-/// true when every search succeeded: only then does a missing reason mean the
-/// item no longer matches.
-pub fn run_all_searches(viewer: &ViewerInfo, scope: Option<&str>) -> (Vec<ReasonedNode>, bool) {
+/// Fan out all attention searches concurrently and merge them, with the keys
+/// of the searches that fetched every match: only for those does a missing
+/// reason mean the item no longer matches.
+pub fn run_all_searches(
+    viewer: &ViewerInfo,
+    scope: Option<&str>,
+) -> (Vec<ReasonedNode>, Vec<SearchKey>) {
     let tasks = build_search_tasks(viewer, scope);
-    let results = concurrent_map(tasks, SEARCH_CONCURRENCY, run_search);
-    let complete = results.iter().all(Option::is_some);
-    (
-        merge_reasons(results.into_iter().flatten().collect()),
-        complete,
-    )
+    let results = concurrent_map(tasks, SEARCH_CONCURRENCY, |t| {
+        (run_search(t), search_key(t))
+    });
+    let mut buckets = Vec::with_capacity(results.len());
+    let mut complete = Vec::new();
+    for ((nodes, exhaustive), key) in results {
+        if exhaustive {
+            complete.push(key);
+        } else {
+            crate::logging::warn(&format!(
+                "[inbox.search] {}/{} ({}) not exhaustive; its reasons can't lapse this run",
+                key.reason, key.item_type, key.detail
+            ));
+        }
+        buckets.push(nodes);
+    }
+    (merge_reasons(buckets), complete)
+}
+
+fn search_key(task: &SearchTask) -> SearchKey {
+    SearchKey {
+        reason: task.reason.to_string(),
+        detail: task.detail.clone(),
+        item_type: task.item_type.to_string(),
+    }
 }
 
 /// Fetch the viewer's login + team slugs (`org/team`) via GraphQL, paginating the

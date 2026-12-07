@@ -223,11 +223,11 @@ fn discover(
         return Ok(false);
     }
 
-    let mut complete_discovery = false;
+    let mut completed_searches = Vec::new();
     let (merged, authored): (Vec<inbox::ReasonedNode>, Vec<Node>) = if scope.inbox() {
         let search_scope = std::env::var("CODEREVIEW_SEARCH_SCOPE").ok();
         let (merged, complete) = inbox::run_all_searches(viewer, search_scope.as_deref());
-        complete_discovery = complete;
+        completed_searches = complete;
         let authored = merged
             .iter()
             .filter(|r| r.reasons.iter().any(|x| x.reason == "author"))
@@ -236,6 +236,7 @@ fn discover(
         (merged, authored)
     } else {
         let authored = mirror::fetch::search(AUTHORED_SEARCH, AUTHORED_SEARCH_LIMIT)
+            .map(|r| r.nodes)
             .unwrap_or_else(|e| {
                 crate::logging::warn(&format!("[sync.discover] authored search failed: {e}"));
                 Vec::new()
@@ -257,11 +258,12 @@ fn discover(
     let mut conn = db.0.lock().unwrap();
     let tx = conn.transaction()?;
     let before = updated_at_of(&tx, &ids)?;
-    let prev_discovery = inbox_cmd::get_meta(&tx, "last_complete_discovery_at");
+    let completions = inbox_cmd::load_search_completions(&tx)?;
     for r in &merged {
         mirror::store::upsert_node(&tx, &r.node, &ts)?;
         inbox_cmd::upsert_entry(&tx, &r.node, &ts)?;
-        inbox_cmd::record_reasons(&tx, &r.node.id, &r.reasons, prev_discovery.as_deref(), &ts)?;
+        let item_type = if r.node.is_pr() { "pr" } else { "issue" };
+        inbox_cmd::record_reasons(&tx, &r.node.id, item_type, &r.reasons, &completions, &ts)?;
     }
     if !scope.inbox() {
         for node in &authored {
@@ -271,8 +273,8 @@ fn discover(
     report.auto_tracked = board_cmd::auto_track_authored(&tx, authored.iter(), &ts)?;
     if scope.inbox() {
         inbox_cmd::set_meta(&tx, "last_discovery_at", &ts)?;
-        if complete_discovery {
-            inbox_cmd::set_meta(&tx, "last_complete_discovery_at", &ts)?;
+        for key in &completed_searches {
+            inbox_cmd::mark_search_complete(&tx, key, &ts)?;
         }
     }
     tx.commit()?;

@@ -331,15 +331,23 @@ struct ResolveRepo {
     issue_or_pull_request: Option<Node>,
 }
 
+/// What a search returned. `exhaustive` is true only when every match was
+/// fetched: false when `limit` cut it short or a later page failed.
+pub struct SearchResult {
+    pub nodes: Vec<Node>,
+    pub exhaustive: bool,
+}
+
 /// Up to `limit` `search(type: ISSUE)` results, PRs and issues only, in
 /// pages small enough to stay under GitHub's timeout. A failed page is retried
 /// once; a failure after the first page keeps what was already fetched.
-pub fn search(q: &str, limit: i64) -> AppResult<Vec<Node>> {
+pub fn search(q: &str, limit: i64) -> AppResult<SearchResult> {
     let query = with_fragments(format!(
         "query MirrorSearch($q: String!, $first: Int!, $after: String) {{\n  search(query: $q, type: ISSUE, first: $first, after: $after) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {SELECTION} }} }}\n}}"
     ));
     let mut nodes = Vec::new();
     let mut after: Option<String> = None;
+    let mut exhaustive = false;
     while (nodes.len() as i64) < limit {
         let vars =
             json!({ "q": q, "first": SEARCH_PAGE.min(limit - nodes.len() as i64), "after": after });
@@ -361,10 +369,13 @@ pub fn search(q: &str, limit: i64) -> AppResult<Vec<Node>> {
             .and_then(|p| p.end_cursor)
         {
             Some(cursor) => after = Some(cursor),
-            None => break,
+            None => {
+                exhaustive = true;
+                break;
+            }
         }
     }
-    Ok(nodes)
+    Ok(SearchResult { nodes, exhaustive })
 }
 
 /// A `nodes(ids:)` result node: a PR/issue `T`, or another type (no `id`).
