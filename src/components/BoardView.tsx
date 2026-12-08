@@ -4,7 +4,12 @@ import { api } from "../lib/api";
 import { toast } from "../lib/toast";
 import { timeAgo } from "../lib/timeAgo";
 import { confirmDialog } from "../lib/confirm";
-import { parseRepoBasePaths, useSettingsStore } from "../lib/settings";
+import {
+  BOARD_BADGE_KIND_OPTIONS,
+  DEFAULT_BOARD_BADGE_KINDS,
+  parseRepoBasePaths,
+  useSettingsStore,
+} from "../lib/settings";
 import { useSyncNow, useSyncScope } from "../lib/sync";
 import { findRepoByFullName } from "../lib/repoLabel";
 import { useUIStore } from "../store";
@@ -107,6 +112,7 @@ export function BoardView() {
   const badgeCards = useBoardBadgeCards();
   const snoozes = useSettingsStore((s) => s.boardSnoozes);
   const includeSnoozed = useSettingsStore((s) => s.boardNeedsActionSnoozed);
+  const badgeKinds = useSettingsStore((s) => s.boardBadgeKinds);
   const tagsQuery = useQuery({ queryKey: ["board-meta-tags"], queryFn: api.boardMetaTags });
   const repositoriesQuery = useQuery({ queryKey: ["repositories"], queryFn: api.listRepositories });
   const lastRefreshQuery = useQuery({ queryKey: ["board-last-refresh"], queryFn: api.boardLastRefreshAt });
@@ -364,6 +370,16 @@ export function BoardView() {
     badgeCards.has(c.id) && (includeSnoozed || !((snoozes[c.id] ?? 0) > Date.now()));
   const needsActionCount = allCards.filter((c) => c.lane !== "done" && needsActionCard(c)).length;
 
+  const enabledKinds = BOARD_BADGE_KIND_OPTIONS.filter((o) => badgeKinds[o.kind] ?? DEFAULT_BOARD_BADGE_KINDS[o.kind]);
+  const needsActionTitle = [
+    needsAction
+      ? "Showing only open cards that need your action (same set as the sidebar Board badge). Click to show all."
+      : "Show only open cards that need your action (same set as the sidebar Board badge):",
+    ...(enabledKinds.length > 0 ? enabledKinds.map((o) => `• ${o.label}: ${o.hint}`) : ["• no reason enabled"]),
+    includeSnoozed ? "Snoozed cards are included." : "Snoozed cards are left out.",
+    "Change the reasons in Settings › Board.",
+  ].join("\n");
+
   const matches = (c: BoardCardT, skip?: "repo" | "author" | "status" | "ci" | "merge" | "stack" | "tags") => {
     if (skip !== "repo" && effRepos.length > 0 && !effRepos.includes(c.repo)) return false;
     if (skip !== "author" && effAuthors.length > 0 && !effAuthors.includes(c.author_login ?? "")) return false;
@@ -518,11 +534,7 @@ export function BoardView() {
             <button
               className={`btn${needsAction ? " active" : ""}`}
               onClick={() => setNeedsAction(!needsAction)}
-              title={
-                needsAction
-                  ? "Showing only cards that need your action. Click to show all."
-                  : "Show only the cards the sidebar Board badge counts: the ones that need your action"
-              }
+              title={needsActionTitle}
             >
               <Icon name="flame" size={13} /> Needs action ({needsActionCount})
             </button>

@@ -52,7 +52,7 @@ describe("actionable", () => {
     const d = buildDigest(cards, NOW);
     expect(d.doNext).toHaveLength(7);
     expect(d.actionable).toHaveLength(9);
-    expect(d.actionable.every((a) => a.kind === "merge")).toBe(true);
+    expect(d.actionable.every((a) => a.kinds.includes("merge"))).toBe(true);
   });
 });
 
@@ -66,7 +66,24 @@ describe("actionable kinds", () => {
       ],
       NOW,
     );
-    expect(d.actionable.map((a) => a.kind)).toEqual(["review", "ci", "behind"]);
+    expect(d.actionable.map((a) => a.kinds)).toEqual([["review"], ["ci"], ["behind"]]);
+  });
+
+  it("tags a card with every kind it matches, not just its rank", () => {
+    const d = buildDigest([card({ ci_status: "FAILURE", pending_threads: 2, merge_state_status: "BEHIND" })], NOW);
+    expect(d.actionable[0].kinds).toEqual(["ci", "changes", "behind"]);
+  });
+
+  it("tags PRs in the In progress lane, drafts and otherwise quiet ones included", () => {
+    const quiet = card({ lane: "in_progress" });
+    const draft = card({ lane: "in_progress", is_draft: true });
+    const issue = card({ lane: "in_progress", type: "issue" });
+    const d = buildDigest([quiet, draft, issue], NOW);
+    expect(d.actionable).toEqual([
+      { cardId: quiet.id, kinds: ["in_progress"] },
+      { cardId: draft.id, kinds: ["in_progress"] },
+    ]);
+    expect(d.doNext).toEqual([]);
   });
 });
 

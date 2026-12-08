@@ -87,6 +87,7 @@ export const BOARD_BADGE_KIND_OPTIONS: { kind: ActionKind; label: string; hint: 
   { kind: "ci", label: "Failing CI", hint: "Your PRs with failing CI" },
   { kind: "changes", label: "Changes requested / open threads", hint: "Your PRs with requested changes or unresolved threads" },
   { kind: "behind", label: "Behind the base branch", hint: "Your PRs that need a branch update" },
+  { kind: "in_progress", label: "In progress lane", hint: "PRs in the In progress lane, whatever their state" },
 ];
 
 export const DEFAULT_BOARD_BADGE_KINDS: Record<ActionKind, boolean> = {
@@ -96,6 +97,7 @@ export const DEFAULT_BOARD_BADGE_KINDS: Record<ActionKind, boolean> = {
   ci: false,
   changes: true,
   behind: false,
+  in_progress: false,
 };
 
 /** Starting rules, off until switched on in Settings. */

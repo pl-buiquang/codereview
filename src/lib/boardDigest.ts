@@ -8,11 +8,11 @@ export const STALE_DRAFT_DAYS = 14;
 export const STALE_ISSUE_DAYS = 21;
 
 /** Why a card needs my action; the sidebar badge can count each kind or not. */
-export type ActionKind = "review" | "merge" | "conflicts" | "ci" | "changes" | "behind";
+export type ActionKind = "review" | "merge" | "conflicts" | "ci" | "changes" | "behind" | "in_progress";
 
 export interface ActionableCard {
   cardId: string;
-  kind: ActionKind;
+  kinds: ActionKind[];
 }
 
 export interface DigestItem {
@@ -71,6 +71,7 @@ export function buildDigest(cards: BoardCard[], now: Date): Digest {
   const stale: DigestItem[] = [];
   const hygiene: DigestItem[] = [];
   const projects = new Map<string, ProjectCounts>();
+  const matched = new Map<string, ActionKind[]>();
 
   for (const c of open) {
     const age = daysSince(c.updated_at, now);
@@ -101,6 +102,19 @@ export function buildDigest(cards: BoardCard[], now: Date): Digest {
     const approved = c.review_decision === "APPROVED";
     const changes = c.review_decision === "CHANGES_REQUESTED";
     const mineActive = c.is_mine && !c.is_draft;
+
+    const kinds: ActionKind[] = [];
+    if (!c.is_mine) {
+      if (c.lane === "reviews" && !approved) kinds.push("review");
+    } else if (mineActive) {
+      if (approved && !autoMerge) kinds.push("merge");
+      if (conflicts) kinds.push("conflicts");
+      if (ciFailing(c)) kinds.push("ci");
+      if (changes || threads > 0) kinds.push("changes");
+      if (behind) kinds.push("behind");
+    }
+    if (c.lane === "in_progress") kinds.push("in_progress");
+    if (kinds.length > 0) matched.set(c.id, kinds);
 
     if (c.is_mine && c.is_draft) {
       if (age >= STALE_DRAFT_DAYS) stale.push(item(c, `draft idle ${age}d: finish or close`));
@@ -151,10 +165,13 @@ export function buildDigest(cards: BoardCard[], now: Date): Digest {
 
   ranked.sort((a, b) => a.rank - b.rank || b.age - a.age);
   const doNext = ranked.slice(0, MAX_DO_NEXT).map((r) => r.item);
+  const rankOrder = new Map(ranked.map((r, i) => [r.item.cardId, i]));
 
   return {
     open: open.length,
-    actionable: ranked.map((r) => ({ cardId: r.item.cardId, kind: r.kind })),
+    actionable: [...matched]
+      .sort(([a], [b]) => (rankOrder.get(a) ?? Infinity) - (rankOrder.get(b) ?? Infinity))
+      .map(([cardId, kinds]) => ({ cardId, kinds })),
     doNext,
     blocked,
     waiting,

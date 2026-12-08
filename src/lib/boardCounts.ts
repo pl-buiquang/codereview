@@ -4,9 +4,9 @@ import { api } from "./api";
 import { buildDigest, type ActionKind } from "./boardDigest";
 import { useSettingsStore } from "./settings";
 
-/** The cards that need my action (the uncapped "Do next" ranking) in the enabled kinds, snoozed or not, with
- *  why. These are the cards the sidebar badge can count, so the only ones worth a Snooze button. */
-export function useBoardBadgeCards(): Map<string, ActionKind> {
+/** The cards that match at least one enabled action kind, snoozed or not, with the enabled kinds they match.
+ *  These are the cards the sidebar badge can count, so the only ones worth a Snooze button. */
+export function useBoardBadgeCards(): Map<string, ActionKind[]> {
   const board = useQuery({ queryKey: ["board"], queryFn: api.boardList });
   const kinds = useSettingsStore((s) => s.boardBadgeKinds);
   const [now, setNow] = useState(() => Date.now());
@@ -18,8 +18,8 @@ export function useBoardBadgeCards(): Map<string, ActionKind> {
     () =>
       new Map(
         buildDigest(board.data ?? [], new Date(now))
-          .actionable.filter((a) => kinds[a.kind])
-          .map((a): [string, ActionKind] => [a.cardId, a.kind]),
+          .actionable.map((a): [string, ActionKind[]] => [a.cardId, a.kinds.filter((k) => kinds[k])])
+          .filter(([, enabled]) => enabled.length > 0),
       ),
     [board.data, kinds, now],
   );
