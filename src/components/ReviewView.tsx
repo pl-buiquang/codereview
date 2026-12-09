@@ -1831,7 +1831,7 @@ function ReviewHeader({
                 <span title="Not tracked on the board"> #{prNumber}</span>
               ) : null}
               {isPr && owner && name && prNumber != null && (
-                <StackNav owner={owner} name={name} number={prNumber} active={isActiveTab} />
+                <StackNav reviewId={review.id} owner={owner} name={name} number={prNumber} active={isActiveTab} />
               )}
             </span>
           )}

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StackNav } from "./StackNav";
 import { useUIStore } from "../store";
+import { useSettingsStore } from "../lib/settings";
 
 const prStackNeighbors = vi.fn();
 const createReviewForPr = vi.fn();
@@ -18,7 +19,7 @@ function renderNav() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <StackNav owner="acme" name="widgets" number={2} />
+      <StackNav reviewId={7} owner="acme" name="widgets" number={2} />
     </QueryClientProvider>,
   );
 }
@@ -43,9 +44,21 @@ describe("StackNav", () => {
     expect(screen.queryByLabelText(/Previous in stack/)).not.toBeInTheDocument();
   });
 
-  it("opens the neighbour's review", async () => {
+  it("replaces the current tab with the neighbour's review by default", async () => {
+    const replaceReview = vi.fn();
+    useUIStore.setState({ replaceReview });
+    useSettingsStore.setState({ stackNavReplacesTab: true });
+    prStackNeighbors.mockResolvedValue({ prev: null, next: { number: 3, title: "top", isDraft: false } });
+    createReviewForPr.mockResolvedValue({ id: 43 });
+    renderNav();
+    await userEvent.setup().click(await screen.findByLabelText("Next in stack: #3"));
+    await waitFor(() => expect(replaceReview).toHaveBeenCalledWith(7, 43));
+  });
+
+  it("opens the neighbour's review in a new tab when the setting is off", async () => {
     const openReview = vi.fn();
     useUIStore.setState({ openReview });
+    useSettingsStore.setState({ stackNavReplacesTab: false });
     prStackNeighbors.mockResolvedValue({ prev: { number: 1, title: "base", isDraft: false }, next: null });
     createReviewForPr.mockResolvedValue({ id: 42 });
     renderNav();

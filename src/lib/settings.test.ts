@@ -101,6 +101,7 @@ describe("useSettingsStore", () => {
         "logLevel",
         "markEdits",
         "diffMarkers",
+        "stackNavReplacesTab",
         "mode",
         "legacyAiModels",
         "repoBasePaths",
@@ -131,7 +132,7 @@ describe("exportSettings / importSettings", () => {
     s.setFileTestPatterns("");
     const applied = importSettings(json);
     const n = useSettingsStore.getState();
-    expect(applied).toBe(41);
+    expect(applied).toBe(42);
     expect(n.mode).toBe("light");
     expect(n.diffFontSize).toBe(15);
     expect(n.fileTestPatterns).toBe("*.spec.rb");

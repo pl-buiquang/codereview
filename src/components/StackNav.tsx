@@ -10,11 +10,13 @@ import type { StackNeighbor } from "../lib/types";
 import { Icon } from "./icons";
 
 export function StackNav({
+  reviewId,
   owner,
   name,
   number,
   active = true,
 }: {
+  reviewId: number;
   owner: string;
   name: string;
   number: number;
@@ -22,7 +24,9 @@ export function StackNav({
 }) {
   const queryClient = useQueryClient();
   const openReview = useUIStore((s) => s.openReview);
+  const replaceReview = useUIStore((s) => s.replaceReview);
   const repoBasePaths = useSettingsStore((s) => s.repoBasePaths);
+  const replacesTab = useSettingsStore((s) => s.stackNavReplacesTab);
   const { data } = useQuery({
     queryKey: ["pr-stack-mirror", owner, name, number],
     queryFn: () => api.prStackNeighbors(owner, name, number),
@@ -31,7 +35,8 @@ export function StackNav({
     mutationFn: (n: number) => api.createReviewForPr(owner, name, n, parseRepoBasePaths(repoBasePaths)),
     onSuccess: (review) => {
       queryClient.invalidateQueries({ queryKey: ["reviews"] });
-      openReview(review.id);
+      if (replacesTab) replaceReview(reviewId, review.id);
+      else openReview(review.id);
     },
     onError: (e, n) => toast.error(`Failed to open PR #${n}: ${String(e)}`),
   });

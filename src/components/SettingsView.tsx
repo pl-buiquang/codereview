@@ -227,6 +227,8 @@ function GeneralSection() {
   const setRepoStripPrefixes = useSettingsStore((s) => s.setRepoStripPrefixes);
   const setRepoBasePaths = useSettingsStore((s) => s.setRepoBasePaths);
   const setMarkEdits = useSettingsStore((s) => s.setMarkEdits);
+  const stackNavReplacesTab = useSettingsStore((s) => s.stackNavReplacesTab);
+  const setStackNavReplacesTab = useSettingsStore((s) => s.setStackNavReplacesTab);
   const largeDiffMaxLines = useSettingsStore((s) => s.largeDiffMaxLines);
   const setLargeDiffMaxLines = useSettingsStore((s) => s.setLargeDiffMaxLines);
   const setBoardStatusBorderSide = useSettingsStore((s) => s.setBoardStatusBorderSide);
@@ -364,6 +366,17 @@ function GeneralSection() {
             type="checkbox"
             checked={markEdits}
             onChange={(e) => setMarkEdits(e.target.checked)}
+          />
+        </label>
+        <label
+          className="settings-row"
+          title="Previous / next PR in a GitHub stack opens in the current review tab instead of a new one"
+        >
+          <span>Stack navigation replaces the current tab</span>
+          <input
+            type="checkbox"
+            checked={stackNavReplacesTab}
+            onChange={(e) => setStackNavReplacesTab(e.target.checked)}
           />
         </label>
         <label
