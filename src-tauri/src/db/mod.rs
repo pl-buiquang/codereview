@@ -69,6 +69,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0050_routine_run_seen.sql"),
     include_str!("migrations/0051_comment_publish.sql"),
     include_str!("migrations/0052_inbox_search.sql"),
+    include_str!("migrations/0053_review_publication.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -313,6 +314,77 @@ mod tests {
             .unwrap();
         let both = (Some("base1".to_string()), Some("head1".to_string()));
         assert_eq!(pins, vec![both.clone(), both, (None, None)]);
+    }
+
+    #[test]
+    fn migration_0053_reopens_published_reviews_and_marks_what_they_sent() {
+        let conn = Connection::open_in_memory().unwrap();
+        for script in &MIGRATIONS[..52] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 52_i64).unwrap();
+        conn.execute_batch(
+            "INSERT INTO repository (local_path, default_branch, added_at) VALUES ('/r', 'main', 'now');
+             INSERT INTO target (repo_id, kind, title, base_ref, head_ref, created_at)
+                 VALUES (1, 'github_pr', 't', 'a', 'b', 'now');
+             INSERT INTO review (id, target_id, body, event, status, published_at, github_review_id, head_sha, created_at, updated_at)
+                 VALUES (1, 1, 'sum', 'approve', 'published', 'p1', 77, 'h1', 'now', 'now'),
+                        (2, 1, 'wip', NULL, 'draft', NULL, NULL, NULL, 'now', 'now');
+             INSERT INTO comment (id, review_id, file_path, side, line, body, parent_id, tag, publish, created_at, updated_at) VALUES
+                 (1, 1, 'a.rs', 'RIGHT', 1, 'mine', NULL, NULL, NULL, 'now', 'now'),
+                 (2, 1, 'a.rs', 'RIGHT', 1, 'reply', 1, NULL, NULL, 'now', 'now'),
+                 (3, 1, 'a.rs', 'RIGHT', 2, 'ai', NULL, 'ai', NULL, 'now', 'now'),
+                 (4, 1, 'a.rs', 'RIGHT', 3, 'ai on', NULL, 'ai', 1, 'now', 'now'),
+                 (5, 1, 'a.rs', 'RIGHT', 4, 'local', NULL, 'local', NULL, 'now', 'now'),
+                 (6, 1, 'a.rs', 'RIGHT', 5, 'off', NULL, NULL, 0, 'now', 'now'),
+                 (7, 2, 'a.rs', 'RIGHT', 1, 'draft', NULL, NULL, NULL, 'now', 'now');",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let review: (String, String, Option<String>, Option<i64>, Option<String>) = conn
+            .query_row(
+                "SELECT status, body, event, github_review_id, published_at FROM review WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            review,
+            ("draft".into(), String::new(), None, None, Some("p1".into()))
+        );
+        let publication: (i64, i64, String, String, String, String) = conn
+            .query_row(
+                "SELECT id, github_review_id, event, body, head_sha, published_at FROM review_publication WHERE review_id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .unwrap();
+        assert_eq!(publication.1, 77);
+        assert_eq!(
+            (
+                publication.2.as_str(),
+                publication.3.as_str(),
+                publication.4.as_str(),
+                publication.5.as_str()
+            ),
+            ("approve", "sum", "h1", "p1")
+        );
+        let sent: Vec<i64> = conn
+            .prepare("SELECT id FROM comment WHERE publication_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map([publication.0], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(sent, [1, 2, 4]);
+        let draft: (String, String) = conn
+            .query_row("SELECT status, body FROM review WHERE id = 2", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(draft, ("draft".into(), "wip".into()));
     }
 
     #[test]

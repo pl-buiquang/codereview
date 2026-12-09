@@ -215,7 +215,7 @@ export interface Review {
   target_id: number;
   body: string;
   event: ReviewEvent | null;
-  status: "draft" | "published_pending" | "published";
+  status: "draft" | "published_pending";
   /** The pin: the merge-base (or two-dot base tip) and head this review was written against. */
   base_sha: string | null;
   head_sha: string | null;
@@ -258,6 +258,7 @@ export interface Comment {
   /** Publish override: null follows the tag (untagged published, AI not); true publishes an
    *  AI comment, false keeps an untagged one local. A `local` tag always wins. */
   publish: boolean | null;
+  publication_id: number | null;
   created_at: string;
   updated_at: string;
 }

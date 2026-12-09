@@ -187,14 +187,8 @@ fn gather(app: &AppHandle, routine: &Routine, r: &ContextRef, local: bool) -> Ap
             };
             if routine.needs_worktree && local {
                 let (owner, name, number) = board::pr_card_coords(&db, &r.id)?;
-                let rev = review::create_review_for_pr_impl(
-                    &db,
-                    &owner,
-                    &name,
-                    number,
-                    &r.base_paths,
-                    true,
-                )?;
+                let rev =
+                    review::create_review_for_pr_impl(&db, &owner, &name, number, &r.base_paths)?;
                 facts.review_id = Some(rev.id);
             }
         }

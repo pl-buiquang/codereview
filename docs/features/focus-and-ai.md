@@ -34,7 +34,7 @@ Hidden hunks become bars you can expand for this session or **Show at every leve
 
 ### Digest
 
-The **Focus** digest above the diff lists what is hidden at the current level, grouped by reason, with the AI's summary of the PR. Click an entry to reveal or jump to it. **Copy into summary** inserts the digest as markdown (`### Focus digest ...`) into the review summary; it is disabled on published reviews.
+The **Focus** digest above the diff lists what is hidden at the current level, grouped by reason, with the AI's summary of the PR. Click an entry to reveal or jump to it. **Copy into summary** inserts the digest as markdown (`### Focus digest ...`) into the review summary; it is disabled on reviews pending on GitHub.
 
 ### Generating a focus
 
@@ -120,7 +120,7 @@ The review actions menu launches the skill headlessly in the background, one run
 Behavior ([`ai_review.rs`](../../src-tauri/src/commands/ai_review.rs)):
 
 - Needs `claude` and the skill installed at `~/.claude/skills/local-review`.
-- Disabled on published reviews and while another AI run is active on the same review.
+- Disabled on reviews pending on GitHub and while another AI run is active on the same review.
 - Runs on the routine's profile (Sessions → Config). Runs in the repo checkout (a temp dir without a clone) with a restricted tool allow-list (`Read`, `Grep`, `Bash(cr:*)`, `Bash(git:*)`, `Bash(gh pr view:*)`, ...). `CODEREVIEW_DB` is set so its `cr` calls hit the same database as the app.
 - The header shows a spinner while it runs; results appear as tagged comments and raised tiers.
 - These routines' prompt and tools follow the shipped skill: they are refreshed at every start (profile, model, timeout and enabled are yours). The former `critique`/`codex` routines became `AI review`/`AI review: advanced` with their settings and history; the `test coverage` routine's runs moved to advanced.

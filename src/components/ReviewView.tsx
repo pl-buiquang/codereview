@@ -1030,7 +1030,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
             />
           )}
           <ReviewSummaryRow
-              key={detail.review.id}
+              key={`${detail.review.id}:${detail.review.published_at ?? ""}`}
               reviewId={detail.review.id}
               initialBody={detail.review.body}
               readOnly={readOnly}
@@ -1315,7 +1315,6 @@ function ReviewHeader({
 }) {
   const queryClient = useQueryClient();
   const closeReview = useUIStore((s) => s.closeReview);
-  const replaceReview = useUIStore((s) => s.replaceReview);
   const openRepo = useUIStore((s) => s.openRepo);
   const focusGraph = useUIStore((s) => s.focusGraph);
   const showBoardCard = useUIStore((s) => s.showBoardCard);
@@ -1392,7 +1391,7 @@ function ReviewHeader({
     },
     onSuccess: (_, event) => {
       invalidateReview();
-      void afterPublish(event, "Review published to GitHub.");
+      afterPublish(event, "Review published to GitHub.");
     },
     onError: (e) => toast.error(`Publish failed:\n${String(e)}`),
   });
@@ -1404,22 +1403,12 @@ function ReviewHeader({
   }
 
   // After an approval the review is done: close it. After a comment or a change
-  // request another round is coming, so swap a fresh draft into this tab.
-  async function afterPublish(event: ReviewEvent | null, message: string) {
-    if (event === "approve") {
-      toast.success(message);
-      closeReview();
-      return;
-    }
-    try {
-      const next = await api.newReviewOnTarget(target.id);
-      queryClient.invalidateQueries({ queryKey: ["target-reviews", target.id] });
-      queryClient.invalidateQueries({ queryKey: ["reviews"] });
-      toast.success(`${message} Started a new draft.`);
-      replaceReview(review.id, next.id);
-    } catch (e) {
-      toast.error(`${message} Could not start a new draft:\n${String(e)}`);
-    }
+  // request the same review stays open for the next round, its sent comments now
+  // shown as GitHub threads.
+  function afterPublish(event: ReviewEvent | null, message: string) {
+    queryClient.invalidateQueries({ queryKey: ["pr-threads", owner, name, prNumber] });
+    toast.success(message);
+    if (event === "approve") closeReview();
   }
 
   const publishPending = useMutation({
@@ -1440,7 +1429,7 @@ function ReviewHeader({
     mutationFn: () => api.submitPendingReview(review.id),
     onSuccess: () => {
       invalidateReview();
-      void afterPublish(review.event, "Pending review submitted.");
+      afterPublish(review.event, "Pending review submitted.");
     },
     onError: (e) => toast.error(`Submit failed:\n${String(e)}`),
   });
@@ -1745,7 +1734,6 @@ function ReviewHeader({
 
   const isPr = target.kind === "github_pr";
   const hasPrMeta = isPr && !!detail.remote_owner && !!detail.remote_name && target.github_pr_number != null;
-  const published = review.status === "published";
   const pending = review.status === "published_pending";
   // Root comments publish sends (replies fold into their root; GitHub draft replies go separately).
   const publishCount = detail.comments.filter(isToPublish).length;
@@ -1986,12 +1974,10 @@ function ReviewHeader({
               : `Publish ${draftReplyCount} draft repl${draftReplyCount === 1 ? "y" : "ies"}`}
           </button>
         )}
-        {isPr && (isDraft || published) && (
+        {isPr && isDraft && (
           <PublishButton
-            published={published}
             pending={publishReview.isPending}
             draftPending={publishPending.isPending}
-            verdictLabel={verdictLabel}
             commentCount={publishCount}
             onPublish={(event) => publishReview.mutate(event)}
             onPublishDraft={(event) => publishPending.mutate(event)}
@@ -3555,6 +3541,7 @@ export function ThreadItem({
 }) {
   const [replyOpen, setReplyOpen] = useState(false);
   const { root, replies } = thread;
+  const locked = readOnly || root.publication_id != null;
 
   // Resolved threads default to a collapsed one-line bar; re-derive when the
   // resolved state flips so resolving collapses and unresolving expands.
@@ -3602,7 +3589,7 @@ export function ThreadItem({
         comment={root}
         headSha={headSha}
         baseSha={baseSha}
-        readOnly={readOnly}
+        readOnly={locked}
         showOrigin={showOrigin}
         replyCount={replies.length}
         suggestionSeed={suggestionSeedFor?.(root) ?? null}
@@ -3618,7 +3605,7 @@ export function ThreadItem({
               comment={r}
               headSha={headSha}
               baseSha={baseSha}
-              readOnly={readOnly}
+              readOnly={locked}
               showOrigin={showOrigin}
               onSaving={onSaving}
               onSaved={onSaved}
@@ -3627,7 +3614,7 @@ export function ThreadItem({
           ))}
         </div>
       )}
-      {replyOpen && !readOnly ? (
+      {replyOpen && !locked ? (
         <Composer
           onSubmit={submitReply}
           onCancel={() => setReplyOpen(false)}
@@ -3636,8 +3623,8 @@ export function ThreadItem({
       ) : (
         <ThreadActions
           root={root}
-          readOnly={readOnly}
-          onReply={canReply ? () => setReplyOpen(true) : undefined}
+          readOnly={locked}
+          onReply={canReply && !locked ? () => setReplyOpen(true) : undefined}
           onSendToChat={
             onThreadToChat
               ? () => onThreadToChat(formatCommentThreadForChat(root, replies))

@@ -72,6 +72,7 @@ function comment(over: Partial<Comment> & { id: number }): Comment {
     github_thread_root_id: null,
     tag: null,
     publish: null,
+    publication_id: null,
     created_at: "now",
     updated_at: "now",
     ...over,

@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 /** Split button shown when a review's branch has new commits. The primary action moves this
  *  review to the latest commits (drafts only); the menu opens a quick view of just what changed
  *  since this one (rebase-aware), from which a separate review can be created; it also works on a
- *  published review. */
+ *  review pending on GitHub. */
 export function UpdateReviewButton({
   busy,
   canUpdate,
@@ -41,7 +41,7 @@ export function UpdateReviewButton({
         title={
           canUpdate
             ? "Move this review to the latest commits and re-anchor its comments"
-            : "A published review can't move. Use the menu to view the new commits"
+            : "A review pending on GitHub can't move. Use the menu to view the new commits"
         }
         onClick={onUpdate}
       >

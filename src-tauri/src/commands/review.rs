@@ -168,6 +168,17 @@ pub(crate) fn ensure_draft(conn: &Connection, review_id: i64) -> AppResult<()> {
     }
 }
 
+pub(crate) fn ensure_comment_editable(conn: &Connection, comment_id: i64) -> AppResult<Comment> {
+    let c = get_comment(conn, comment_id)?;
+    ensure_draft(conn, c.review_id)?;
+    if c.publication_id.is_some() {
+        return Err(AppError::Other(
+            "this comment is published on GitHub — reply to its thread there instead".into(),
+        ));
+    }
+    Ok(c)
+}
+
 /// `ai`, `ai:explain`, `ai:review`, `ai:codex`, `ai:coverage` or `local`, or none. Tagged comments are not published (unless an AI one is switched on, see `is_publishable`) and don't pin
 /// a focus-hidden hunk/file visible.
 fn validate_tag(tag: Option<&str>) -> AppResult<()> {
@@ -189,9 +200,13 @@ pub(crate) fn is_ai_tag(tag: Option<&str>) -> bool {
     tag.is_some_and(|t| t == "ai" || t.starts_with("ai:"))
 }
 
-/// Whether publish sends a comment: a `local` tag never; an AI tag only when the
-/// user included it; an untagged comment unless the user excluded it.
+/// Whether publish sends a comment: never one an earlier publication sent nor a
+/// `local` tag; an AI tag only when the user included it; an untagged comment
+/// unless the user excluded it.
 pub(crate) fn is_publishable(c: &Comment) -> bool {
+    if c.publication_id.is_some() {
+        return false;
+    }
     match c.tag.as_deref() {
         None => c.publish != Some(false),
         Some("local") => false,
@@ -830,14 +845,14 @@ fn copy_comments(
     let mut stmt = conn.prepare(
         "SELECT * FROM comment
          WHERE review_id = ?1 AND parent_id IS NULL
-           AND github_comment_id IS NULL AND github_thread_root_id IS NULL
+           AND publication_id IS NULL AND github_thread_root_id IS NULL
          ORDER BY file_path, line, created_at",
     )?;
     let roots: Vec<Comment> = stmt
         .query_map(params![source_id], Comment::from_row)?
         .collect::<rusqlite::Result<_>>()?;
     let mut reply_stmt = conn.prepare(
-        "SELECT * FROM comment WHERE parent_id = ?1 AND github_comment_id IS NULL ORDER BY created_at, id",
+        "SELECT * FROM comment WHERE parent_id = ?1 AND publication_id IS NULL ORDER BY created_at, id",
     )?;
 
     let tx = conn.unchecked_transaction()?;
@@ -978,35 +993,16 @@ fn new_review_for_target(conn: &Connection, target_id: i64, pin: &LiveShas) -> A
     get_review_row(conn, conn.last_insert_rowid())
 }
 
-/// The target's open review (its pin untouched), else a fresh one pinned at
-/// `pin`. With `reuse_published` (opening from the UI) a published review is
-/// reopened too, so a target only gets a new review when it has none; without
-/// it (`cr create`, which must write) only once all of its reviews are published.
-fn review_for_target(
-    conn: &Connection,
-    target_id: i64,
-    pin: &LiveShas,
-    reuse_published: bool,
-) -> AppResult<Review> {
-    if let Some(review) = latest_review(conn, target_id, reuse_published)? {
+/// The target's latest review (its pin untouched), else a fresh one pinned at `pin`.
+fn review_for_target(conn: &Connection, target_id: i64, pin: &LiveShas) -> AppResult<Review> {
+    if let Some(review) = latest_review(conn, target_id)? {
         return Ok(review);
     }
     new_review_for_target(conn, target_id, pin)
 }
 
-/// `latest_open_review`, falling back to the most recently updated published
-/// review when `reuse_published`.
-fn latest_review(
-    conn: &Connection,
-    target_id: i64,
-    reuse_published: bool,
-) -> AppResult<Option<Review>> {
-    if let Some(review) = latest_open_review(conn, target_id)? {
-        return Ok(Some(review));
-    }
-    if !reuse_published {
-        return Ok(None);
-    }
+/// The most recently updated review (draft or pending on GitHub) on a target, if any.
+fn latest_review(conn: &Connection, target_id: i64) -> AppResult<Option<Review>> {
     let id: Option<i64> = conn
         .query_row(
             "SELECT id FROM review WHERE target_id = ?1 ORDER BY updated_at DESC, id DESC LIMIT 1",
@@ -1017,29 +1013,13 @@ fn latest_review(
     id.map(|id| get_review_row(conn, id)).transpose()
 }
 
-/// The most recently updated unpublished review (draft or pending on GitHub)
-/// on a target, if any.
-fn latest_open_review(conn: &Connection, target_id: i64) -> AppResult<Option<Review>> {
-    let id: Option<i64> = conn
-        .query_row(
-            "SELECT id FROM review WHERE target_id = ?1 AND status != 'published'
-             ORDER BY updated_at DESC, id DESC LIMIT 1",
-            params![target_id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    id.map(|id| get_review_row(conn, id)).transpose()
-}
-
-/// A PR's open review (or, with `reuse_published`, its latest published one),
-/// found from local rows only: no network, no mirror refresh. `None` when the
+/// A PR's latest review, found from local rows only: no network, no mirror refresh. `None` when the
 /// repo, target or review isn't there yet.
 fn existing_pr_review(
     conn: &Connection,
     owner: &str,
     name: &str,
     pr_number: i64,
-    reuse_published: bool,
 ) -> AppResult<Option<Review>> {
     let Some(repo_id) = find_remote_repository_id(conn, owner, name)? else {
         return Ok(None);
@@ -1052,7 +1032,7 @@ fn existing_pr_review(
         )
         .optional()?;
     match target_id {
-        Some(id) => latest_review(conn, id, reuse_published),
+        Some(id) => latest_review(conn, id),
         None => Ok(None),
     }
 }
@@ -1080,7 +1060,7 @@ fn mirror_pr_info(
 }
 
 /// Open the review of a local virtual PR (creating/reusing its target): its
-/// open review if any (or a published one with `reuse_published`), else a new draft.
+/// latest review if any, else a new draft.
 pub fn create_review_impl(
     conn: &Connection,
     repo_id: i64,
@@ -1088,11 +1068,10 @@ pub fn create_review_impl(
     base_ref: &str,
     head_ref: &str,
     three_dot: bool,
-    reuse_published: bool,
 ) -> AppResult<Review> {
     let (target, live) =
         get_or_create_local_target(conn, repo_id, repo_path, base_ref, head_ref, three_dot)?;
-    review_for_target(conn, target.id, &live, reuse_published)
+    review_for_target(conn, target.id, &live)
 }
 
 #[tauri::command]
@@ -1113,13 +1092,11 @@ pub async fn create_review(
         .map_err(AppError::from)?;
     let repo_path = local_path
         .ok_or_else(|| AppError::Other("creating a local review requires a local clone".into()))?;
-    create_review_impl(
-        &conn, repo_id, &repo_path, &base_ref, &head_ref, three_dot, true,
-    )
+    create_review_impl(&conn, repo_id, &repo_path, &base_ref, &head_ref, three_dot)
 }
 
 /// Open the review of a real GitHub PR (creating/reusing its target): its open
-/// review if any (or a published one with `reuse_published`), else a new draft.
+/// latest review if any, else a new draft.
 /// Identifies the PR by `owner/name` + number so any inbox PR can be opened, with
 /// no local clone required: the repo is resolved to a local clone if one is
 /// added, otherwise a clone-less remote context.
@@ -1129,16 +1106,9 @@ pub fn create_review_for_pr_impl(
     name: &str,
     pr_number: i64,
     base_paths: &[String],
-    reuse_published: bool,
 ) -> AppResult<Review> {
     // Reopening a review needs no GitHub round-trip: the tab refreshes the mirror itself.
-    if let Some(review) = existing_pr_review(
-        &db.0.lock().unwrap(),
-        owner,
-        name,
-        pr_number,
-        reuse_published,
-    )? {
+    if let Some(review) = existing_pr_review(&db.0.lock().unwrap(), owner, name, pr_number)? {
         return Ok(review);
     }
     let repo_id =
@@ -1158,7 +1128,7 @@ pub fn create_review_for_pr_impl(
         base_sha: merge_base,
         head_sha: Some(info.head_sha.clone()),
     };
-    review_for_target(&conn, target.id, &live, reuse_published)
+    review_for_target(&conn, target.id, &live)
 }
 
 #[tauri::command]
@@ -1169,7 +1139,7 @@ pub async fn create_review_for_pr(
     base_paths: Vec<String>,
     db: State<'_, Db>,
 ) -> AppResult<Review> {
-    create_review_for_pr_impl(&db, &owner, &name, pr_number, &base_paths, true)
+    create_review_for_pr_impl(&db, &owner, &name, pr_number, &base_paths)
 }
 
 enum DiffCommand {
@@ -2300,8 +2270,7 @@ fn match_review_comments(
 }
 
 /// Write matched ids. Plain helper so the SQL is unit-testable without network.
-/// Deliberately bypasses `ensure_draft` (review is already locked) and leaves
-/// `updated_at` alone (bookkeeping about the publish, not a user edit).
+/// Leaves `updated_at` alone (bookkeeping about the publish, not a user edit).
 fn store_comment_id_matches(conn: &Connection, matches: &[(i64, i64)]) -> AppResult<usize> {
     for (comment_id, gh_id) in matches {
         conn.execute(
@@ -2387,7 +2356,7 @@ fn prepare_publish(review_id: i64, db: &Db) -> AppResult<(ReviewDetail, String, 
 }
 
 /// Publish a draft review to its GitHub PR via the line-based reviews API, then
-/// lock it (published reviews can't be edited or re-published). Returns the
+/// record the publication and reopen the review for another round. Returns the
 /// updated review.
 // Async so the GitHub round-trip runs off the main thread — a sync command would
 // block the webview and freeze the UI while publishing (it shells out to `gh`).
@@ -2403,16 +2372,11 @@ pub async fn publish_review(review_id: i64, db: State<'_, Db>) -> AppResult<Revi
     let gh_id = provider_for().post_review(&owner, &name, number, &payload.to_string())?;
     log::info!(target: "publish", "review {review_id}: published to {owner}/{name}#{number} (github review {gh_id})");
 
-    let ts = now();
-    conn.execute(
-        "UPDATE review SET status = 'published', published_at = ?1, github_review_id = ?2, updated_at = ?1
-         WHERE id = ?3",
-        params![ts, gh_id, review_id],
-    )?;
+    record_publication(&conn, &detail, gh_id)?;
 
     // Best-effort: correlate the inline comments GitHub just minted back to our
     // local rows so future thread reply/resolve calls have a comment id. Never
-    // fails the publish — the review is already locked at this point.
+    // fails the publish — the review is already recorded at this point.
     match capture_github_comment_ids(&conn, &detail, &owner, &name, number, gh_id) {
         Ok(n) => {
             log::debug!(target: "publish", "stored {n} github comment ids for review {review_id}")
@@ -2451,13 +2415,62 @@ fn ensure_pending(detail: &ReviewDetail) -> AppResult<i64> {
         .ok_or_else(|| AppError::Other("pending review is missing its GitHub review id".into()))
 }
 
-/// published_pending -> published (sets published_at = now).
-fn mark_submitted(conn: &Connection, review_id: i64) -> AppResult<()> {
+/// The comments a publish of `detail` sends: every publishable root (inline,
+/// file, file-view or folded into the body) and the publishable replies folded under it.
+fn sent_comment_ids(detail: &ReviewDetail) -> Vec<i64> {
+    let replies = export::replies_by_root(&detail.comments);
+    detail
+        .comments
+        .iter()
+        .filter(|c| c.parent_id.is_none() && c.github_thread_root_id.is_none() && is_publishable(c))
+        .flat_map(|c| {
+            std::iter::once(c.id).chain(
+                publishable_replies(&replies, c.id)
+                    .into_iter()
+                    .map(|r| r.id),
+            )
+        })
+        .collect()
+}
+
+/// Record a submitted GitHub review as a publication of `detail`, mark the
+/// comments it sent, and reopen the review as an empty draft for the next round.
+fn record_publication(
+    conn: &Connection,
+    detail: &ReviewDetail,
+    gh_review_id: i64,
+) -> AppResult<()> {
+    let review = &detail.review;
     let ts = now();
-    conn.execute(
-        "UPDATE review SET status = 'published', published_at = ?1, updated_at = ?1 WHERE id = ?2",
-        params![ts, review_id],
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO review_publication
+            (review_id, github_review_id, event, body, base_sha, head_sha, published_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            review.id,
+            gh_review_id,
+            review.event,
+            body_with_file_comments(detail),
+            review.base_sha,
+            review.head_sha,
+            ts
+        ],
     )?;
+    let publication_id = tx.last_insert_rowid();
+    for id in sent_comment_ids(detail) {
+        tx.execute(
+            "UPDATE comment SET publication_id = ?1 WHERE id = ?2",
+            params![publication_id, id],
+        )?;
+    }
+    tx.execute(
+        "UPDATE review SET status = 'draft', body = '', event = NULL, github_review_id = NULL,
+                published_at = ?1, updated_at = ?1
+         WHERE id = ?2",
+        params![ts, review.id],
+    )?;
+    tx.commit()?;
     Ok(())
 }
 
@@ -2491,7 +2504,7 @@ pub fn publish_review_pending(review_id: i64, db: State<Db>) -> AppResult<Review
     get_review_row(&conn, review_id)
 }
 
-/// Submit the PENDING review on GitHub with the stored verdict; lock as 'published'.
+/// Submit the PENDING review on GitHub with the stored verdict, then record the publication.
 #[tauri::command(async)]
 pub fn submit_pending_review(review_id: i64, db: State<Db>) -> AppResult<Review> {
     let conn = db.0.lock().unwrap();
@@ -2506,7 +2519,7 @@ pub fn submit_pending_review(review_id: i64, db: State<Db>) -> AppResult<Review>
     let (owner, name) = pr_remote(&conn, detail.target.repo_id)?;
     provider_for().submit_pending_review(&owner, &name, number, gh_id, event)?;
     log::info!(target: "publish", "review {review_id}: pending review {gh_id} submitted on {owner}/{name}#{number}");
-    mark_submitted(&conn, review_id)?;
+    record_publication(&conn, &detail, gh_id)?;
     get_review_row(&conn, review_id)
 }
 
@@ -2643,6 +2656,11 @@ fn parent_for_reply(conn: &Connection, review_id: i64, parent_id: i64) -> AppRes
     if parent.parent_id.is_some() {
         return Err(AppError::Other(
             "replies can only target a top-level comment".into(),
+        ));
+    }
+    if parent.publication_id.is_some() {
+        return Err(AppError::Other(
+            "this comment is published on GitHub — reply to its thread there instead".into(),
         ));
     }
     Ok(parent)
@@ -2821,12 +2839,7 @@ pub fn add_file_view_comment(
 }
 
 pub fn update_comment_impl(conn: &Connection, comment_id: i64, body: String) -> AppResult<()> {
-    let review_id: i64 = conn.query_row(
-        "SELECT review_id FROM comment WHERE id = ?1",
-        params![comment_id],
-        |r| r.get(0),
-    )?;
-    ensure_draft(conn, review_id)?;
+    ensure_comment_editable(conn, comment_id)?;
     // Editing an AI-written comment makes it yours: drop the tag so it
     // publishes like any other comment. A `local` tag is a deliberate choice
     // and survives edits.
@@ -2853,12 +2866,7 @@ pub fn set_comment_tag_impl(
     comment_id: i64,
     tag: Option<&str>,
 ) -> AppResult<()> {
-    let review_id: i64 = conn.query_row(
-        "SELECT review_id FROM comment WHERE id = ?1",
-        params![comment_id],
-        |r| r.get(0),
-    )?;
-    ensure_draft(conn, review_id)?;
+    ensure_comment_editable(conn, comment_id)?;
     validate_tag(tag)?;
     conn.execute(
         // A new tag means a new default: drop any publish override.
@@ -2910,8 +2918,7 @@ pub fn set_comment_publish_impl(
     comment_id: i64,
     publish: bool,
 ) -> AppResult<()> {
-    let c = get_comment(conn, comment_id)?;
-    ensure_draft(conn, c.review_id)?;
+    let c = ensure_comment_editable(conn, comment_id)?;
     if c.parent_id.is_some() {
         return Err(AppError::Other("replies follow their root comment".into()));
     }
@@ -2967,7 +2974,7 @@ pub fn prune_ai_comments_impl(
         "DELETE FROM comment
           WHERE review_id = ?1
             AND parent_id IS NULL
-            AND github_comment_id IS NULL
+            AND publication_id IS NULL
             AND github_thread_root_id IS NULL
             AND resolved_at IS NULL
             AND updated_at = created_at
@@ -3459,8 +3466,8 @@ mod tests {
         let conn = open_memory();
         let repo = seed_repo(&conn, Some("owner"), Some("repo"));
         let target = get_or_create_pr_target(&conn, repo, 7, &pr_info(), None).unwrap();
-        let first = review_for_target(&conn, target.id, &pin(Some("mb1"), Some("deadbeef")), false)
-            .unwrap();
+        let first =
+            review_for_target(&conn, target.id, &pin(Some("mb1"), Some("deadbeef"))).unwrap();
         assert_eq!(first.head_sha.as_deref(), Some("deadbeef"));
         assert_eq!(first.base_sha.as_deref(), Some("mb1"));
 
@@ -3468,26 +3475,10 @@ mod tests {
         let mut moved = pr_info();
         moved.head_sha = "cafe".into();
         let again = get_or_create_pr_target(&conn, repo, 7, &moved, None).unwrap();
-        let reused =
-            review_for_target(&conn, again.id, &pin(Some("mb2"), Some("cafe")), false).unwrap();
+        let reused = review_for_target(&conn, again.id, &pin(Some("mb2"), Some("cafe"))).unwrap();
         assert_eq!(reused.id, first.id);
         assert_eq!(reused.head_sha.as_deref(), Some("deadbeef"));
         assert_eq!(reused.base_sha.as_deref(), Some("mb1"));
-
-        // Once it's published, the next review on the same target pins at the live head.
-        conn.execute(
-            "UPDATE review SET status = 'published' WHERE id = ?1",
-            params![first.id],
-        )
-        .unwrap();
-        let fresh =
-            review_for_target(&conn, again.id, &pin(Some("mb2"), Some("cafe")), false).unwrap();
-        assert_ne!(fresh.id, first.id);
-        assert_eq!(fresh.head_sha.as_deref(), Some("cafe"));
-        assert_eq!(
-            get_review_row(&conn, first.id).unwrap().head_sha.as_deref(),
-            Some("deadbeef")
-        );
     }
 
     #[test]
@@ -3541,17 +3532,14 @@ mod tests {
     }
 
     #[test]
-    fn review_for_target_creates_only_when_every_review_is_published() {
+    fn review_for_target_reuses_the_latest_review() {
         let conn = open_memory();
         let repo = seed_repo(&conn, None, None);
         let target = get_or_create_local_target(&conn, repo, "/nope", "main", "feature", true)
             .unwrap()
             .0;
-        let open = |conn: &Connection| {
-            review_for_target(conn, target.id, &LiveShas::default(), false)
-                .unwrap()
-                .id
-        };
+        let pin = LiveShas::default();
+        let open = |conn: &Connection| review_for_target(conn, target.id, &pin).unwrap().id;
 
         let first = open(&conn);
         assert_eq!(open(&conn), first, "the draft is reused");
@@ -3567,41 +3555,8 @@ mod tests {
             "a review pending on GitHub is reused too"
         );
 
-        conn.execute(
-            "UPDATE review SET status = 'published' WHERE id = ?1",
-            params![first],
-        )
-        .unwrap();
-        let second = open(&conn);
-        assert_ne!(second, first, "all published: a new review");
-        assert_eq!(open(&conn), second);
-    }
-
-    #[test]
-    fn review_for_target_can_reopen_a_published_review() {
-        let conn = open_memory();
-        let repo = seed_repo(&conn, None, None);
-        let target = get_or_create_local_target(&conn, repo, "/nope", "main", "feature", true)
-            .unwrap()
-            .0;
-        let pin = LiveShas::default();
-        let published = review_for_target(&conn, target.id, &pin, false).unwrap().id;
-        conn.execute(
-            "UPDATE review SET status = 'published' WHERE id = ?1",
-            params![published],
-        )
-        .unwrap();
-
-        assert_eq!(
-            review_for_target(&conn, target.id, &pin, true).unwrap().id,
-            published
-        );
-        let draft = new_review_for_target(&conn, target.id, &pin).unwrap().id;
-        assert_eq!(
-            review_for_target(&conn, target.id, &pin, true).unwrap().id,
-            draft,
-            "an unpublished review wins over a published one"
-        );
+        let second = new_review_for_target(&conn, target.id, &pin).unwrap().id;
+        assert_eq!(open(&conn), second, "the newest review wins");
     }
 
     #[test]
@@ -3670,11 +3625,7 @@ mod tests {
         let local = seed_comment(&conn, src.id, "a.rs", "RIGHT", 3, None, "local");
         set_comment_tag_impl(&conn, local, Some("local")).unwrap();
         let published = seed_comment(&conn, src.id, "a.rs", "RIGHT", 4, None, "published");
-        conn.execute(
-            "UPDATE comment SET github_comment_id = 9 WHERE id = ?1",
-            params![published],
-        )
-        .unwrap();
+        mark_sent(&conn, src.id, published);
 
         let types = vec!["mine".to_string(), "ai:review".to_string()];
         assert_eq!(
@@ -3943,24 +3894,100 @@ mod tests {
         assert!(matches!(err, AppError::Other(_)));
     }
 
+    fn mark_sent(conn: &Connection, review_id: i64, comment_id: i64) {
+        conn.execute(
+            "INSERT INTO review_publication (review_id, published_at) VALUES (?1, 'now')",
+            params![review_id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE comment SET publication_id = ?1 WHERE id = ?2",
+            params![conn.last_insert_rowid(), comment_id],
+        )
+        .unwrap();
+    }
+
     #[test]
-    fn mark_submitted_transitions() {
+    fn record_publication_marks_sent_comments_and_reopens_the_review() {
         let conn = open_memory();
         let repo = seed_repo(&conn, Some("owner"), Some("name"));
         let target = get_or_create_pr_target(&conn, repo, 7, &pr_info(), None).unwrap();
         let review = new_review_for_target(&conn, target.id, &LiveShas::default()).unwrap();
+        let add = |parent: Option<i64>, tag: Option<&str>| {
+            add_comment_impl(
+                &conn,
+                review.id,
+                "a.rs".into(),
+                "RIGHT".into(),
+                3,
+                None,
+                None,
+                "b".into(),
+                None,
+                parent,
+                tag,
+            )
+            .unwrap()
+            .id
+        };
+        let root = add(None, None);
+        let reply = add(Some(root), None);
+        let ai = add(None, Some("ai"));
+        update_review_impl(
+            &conn,
+            review.id,
+            Some("summary".into()),
+            Some("approve".into()),
+        )
+        .unwrap();
         conn.execute(
             "UPDATE review SET status = 'published_pending', github_review_id = 99 WHERE id = ?1",
             params![review.id],
         )
         .unwrap();
 
-        mark_submitted(&conn, review.id).unwrap();
+        let detail = load_detail(&conn, review.id).unwrap();
+        record_publication(&conn, &detail, 99).unwrap();
 
         let r = get_review_row(&conn, review.id).unwrap();
-        assert_eq!(r.status, "published");
-        assert!(r.published_at.is_some(), "published_at set on submit");
-        assert_eq!(r.github_review_id, Some(99), "github_review_id kept");
+        assert_eq!(r.status, "draft");
+        assert_eq!(r.body, "");
+        assert_eq!(r.event, None);
+        assert_eq!(r.github_review_id, None);
+        assert!(r.published_at.is_some());
+        let (gh, event, body): (i64, String, String) = conn
+            .query_row(
+                "SELECT github_review_id, event, body FROM review_publication WHERE review_id = ?1",
+                params![review.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (gh, event.as_str(), body.as_str()),
+            (99, "approve", "summary")
+        );
+        assert!(get_comment(&conn, root).unwrap().publication_id.is_some());
+        assert!(get_comment(&conn, reply).unwrap().publication_id.is_some());
+        assert!(get_comment(&conn, ai).unwrap().publication_id.is_none());
+
+        let again = load_detail(&conn, review.id).unwrap();
+        assert!(inline_publish_comments(&again).is_empty());
+        assert!(update_comment_impl(&conn, root, "edit".into()).is_err());
+        assert!(add_comment_impl(
+            &conn,
+            review.id,
+            "a.rs".into(),
+            "RIGHT".into(),
+            3,
+            None,
+            None,
+            "r".into(),
+            None,
+            Some(root),
+            None,
+        )
+        .is_err());
+        assert!(update_comment_impl(&conn, ai, "edit".into()).is_ok());
     }
 
     #[test]
@@ -4624,6 +4651,7 @@ mod tests {
             github_thread_root_id: None,
             tag: None,
             publish: None,
+            publication_id: None,
             created_at: "now".into(),
             updated_at: "now".into(),
         }
@@ -5490,8 +5518,7 @@ mod tests {
         let conn = open_memory();
         let repo = seed_repo_at(&conn, &repo_path);
         // A new review pins at the live head, so refresh finds nothing new.
-        let review =
-            create_review_impl(&conn, repo, &repo_path, "main~1", "main", true, false).unwrap();
+        let review = create_review_impl(&conn, repo, &repo_path, "main~1", "main", true).unwrap();
         assert_eq!(review.head_sha.as_deref(), Some(h2.as_str()));
 
         let db = Db(Mutex::new(conn));
@@ -6128,11 +6155,7 @@ mod tests {
         )
         .unwrap();
         let published = add(Some("ai:review"));
-        conn.execute(
-            "UPDATE comment SET github_comment_id = 9 WHERE id = ?1",
-            params![published],
-        )
-        .unwrap();
+        mark_sent(&conn, rid, published);
         let noted = add(Some("ai:review"));
         conn.execute(
             "INSERT INTO focus (review_id, status, level, created_at) VALUES (?1, 'ready', 'focus', 'now')",
@@ -6262,7 +6285,6 @@ mod tests {
             "main",
             "feature",
             true,
-            false,
         )
         .unwrap();
         let pinned_head = review
@@ -6350,7 +6372,7 @@ mod tests {
         let draft = new_review_for_target(&conn, target.id, &live).unwrap();
         let db = Db(Mutex::new(conn));
         // The test has no network: a GitHub lookup here would fail the call.
-        let reopened = create_review_for_pr_impl(&db, "o", "r", 7, &[], false).unwrap();
+        let reopened = create_review_for_pr_impl(&db, "o", "r", 7, &[]).unwrap();
         assert_eq!(reopened.id, draft.id);
         assert_eq!(
             reopened.head_sha.as_deref(),
@@ -6360,19 +6382,15 @@ mod tests {
     }
 
     #[test]
-    fn existing_pr_review_is_none_without_an_open_review() {
+    fn existing_pr_review_is_none_without_a_review() {
         let conn = open_memory();
         assert!(
-            existing_pr_review(&conn, "o", "r", 7, false)
-                .unwrap()
-                .is_none(),
+            existing_pr_review(&conn, "o", "r", 7).unwrap().is_none(),
             "unknown repo"
         );
         let repo_id = seed_repo(&conn, Some("o"), Some("r"));
         assert!(
-            existing_pr_review(&conn, "o", "r", 7, false)
-                .unwrap()
-                .is_none(),
+            existing_pr_review(&conn, "o", "r", 7).unwrap().is_none(),
             "no target"
         );
         let info = PrInfo {
@@ -6383,9 +6401,7 @@ mod tests {
         };
         let target = get_or_create_pr_target(&conn, repo_id, 7, &info, None).unwrap();
         assert!(
-            existing_pr_review(&conn, "o", "r", 7, false)
-                .unwrap()
-                .is_none(),
+            existing_pr_review(&conn, "o", "r", 7).unwrap().is_none(),
             "no review"
         );
         let live = LiveShas {
@@ -6394,30 +6410,8 @@ mod tests {
         };
         let draft = new_review_for_target(&conn, target.id, &live).unwrap();
         assert_eq!(
-            existing_pr_review(&conn, "o", "r", 7, false)
-                .unwrap()
-                .unwrap()
-                .id,
+            existing_pr_review(&conn, "o", "r", 7).unwrap().unwrap().id,
             draft.id
-        );
-        conn.execute(
-            "UPDATE review SET status = 'published' WHERE id = ?1",
-            params![draft.id],
-        )
-        .unwrap();
-        assert!(
-            existing_pr_review(&conn, "o", "r", 7, false)
-                .unwrap()
-                .is_none(),
-            "only published"
-        );
-        assert_eq!(
-            existing_pr_review(&conn, "o", "r", 7, true)
-                .unwrap()
-                .unwrap()
-                .id,
-            draft.id,
-            "a published review is reopened when asked"
         );
     }
 }

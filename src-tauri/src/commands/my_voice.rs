@@ -9,7 +9,7 @@ use tauri::State;
 
 use crate::ai::profiles::{self, Feature};
 use crate::ai::{Access, OneShot, SessionMode, SystemPromptMode, ToolPolicy};
-use crate::commands::review::{add_sibling_comment_impl, ensure_draft, get_comment, is_ai_tag};
+use crate::commands::review::{add_sibling_comment_impl, ensure_comment_editable, is_ai_tag};
 use crate::db::models::Comment;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
@@ -120,8 +120,7 @@ pub async fn my_voice_rewrite(comment_id: i64, db: State<'_, Db>) -> AppResult<M
     }
     let (source, model) = {
         let conn = db.0.lock().unwrap();
-        let c = get_comment(&conn, comment_id)?;
-        ensure_draft(&conn, c.review_id)?;
+        let c = ensure_comment_editable(&conn, comment_id)?;
         if !is_ai_tag(c.tag.as_deref()) {
             return Err(AppError::Other(
                 "My voice works on AI-tagged comments only".into(),

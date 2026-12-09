@@ -333,6 +333,7 @@ mod tests {
             github_thread_root_id: None,
             tag: None,
             publish: None,
+            publication_id: None,
             created_at: "2026-01-01T00:00:00Z".into(),
             updated_at: "2026-01-01T00:00:00Z".into(),
         }

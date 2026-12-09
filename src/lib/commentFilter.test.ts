@@ -47,6 +47,12 @@ describe("matchesCommentFilter", () => {
     expect(matchesCommentFilter(item({ tag: "local" }), f({ source: "ai" }))).toBe(false);
   });
 
+  it("published comments show only under the published filter", () => {
+    expect(matchesCommentFilter(item({ source: "published" }), f())).toBe(false);
+    expect(matchesCommentFilter(item({ source: "published" }), f({ source: "draft" }))).toBe(false);
+    expect(matchesCommentFilter(item({ source: "published" }), f({ source: "published" }))).toBe(true);
+  });
+
   it("local and source filters", () => {
     expect(matchesCommentFilter(item({ tag: "local" }), f({ source: "local" }))).toBe(true);
     expect(matchesCommentFilter(item({ source: "github" }), f({ source: "github" }))).toBe(true);

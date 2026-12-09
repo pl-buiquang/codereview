@@ -14,20 +14,16 @@ const VERDICTS: { value: ReviewEvent; label: string }[] = [
  *  verdicts for both draft and immediate publish, plus a bare "approve only"
  *  that approves the PR without posting this review's comments or summary. */
 export function PublishButton({
-  published,
   pending,
   draftPending,
-  verdictLabel,
   commentCount,
   onPublish,
   onPublishDraft,
   approvePending,
   onApproveOnly,
 }: {
-  published: boolean;
   pending: boolean;
   draftPending: boolean;
-  verdictLabel?: string | null;
   /** Comments the review would send; shown as "(n)". */
   commentCount?: number;
   onPublish: (event: ReviewEvent) => void;
@@ -46,21 +42,6 @@ export function PublishButton({
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [menuOpen]);
-
-  if (published)
-    return (
-      <button
-        className="btn btn-primary"
-        disabled
-        title={
-          verdictLabel
-            ? `Published · ${verdictLabel} — cannot publish again`
-            : "Already published — cannot publish again"
-        }
-      >
-        Published
-      </button>
-    );
 
   const busy = pending || draftPending || approvePending;
 

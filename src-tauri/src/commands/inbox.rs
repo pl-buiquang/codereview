@@ -492,7 +492,6 @@ pub async fn open_pr_review(
         &name,
         number,
         &base_paths,
-        true,
     )?;
     // Starting a review means working on it. Opening must not fail on this.
     // The review open just put this PR in the mirror, so track it by id instead of resolving again.

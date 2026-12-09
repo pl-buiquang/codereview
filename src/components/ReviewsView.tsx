@@ -26,7 +26,6 @@ const SORTS: { key: SortKey; label: string }[] = [
 const STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
   published_pending: "Pending on GitHub",
-  published: "Published",
 };
 const ORIGIN_LABELS: Record<string, string> = { github_pr: "GitHub", local: "Local" };
 const VERDICT_LABELS: Record<string, string> = {

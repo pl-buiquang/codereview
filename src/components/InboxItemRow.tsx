@@ -159,7 +159,7 @@ export function InboxItemRow({
                 className="btn btn-sm btn-primary"
                 disabled={busy}
                 onClick={onOpenExisting}
-                title="Open your unpublished review of this PR"
+                title="Open your review of this PR"
               >
                 Resume review
               </button>

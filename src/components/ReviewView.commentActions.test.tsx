@@ -45,6 +45,7 @@ const comment = (over: Partial<Comment> = {}): Comment => ({
   github_thread_root_id: null,
   tag: "ai:codex",
   publish: null,
+  publication_id: null,
   created_at: "now",
   updated_at: "now",
   ...over,

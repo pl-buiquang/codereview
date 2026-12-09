@@ -23,7 +23,7 @@ All GitHub access goes through the [`gh` CLI](https://cli.github.com/). The app 
 - **Reply...** offers two paths when the thread is anchored in the current diff:
   - *Reply now* posts to GitHub immediately (REST reply on the thread's root comment).
   - *Add draft reply* stores a local draft under the thread. Drafts can be edited, deleted and published one by one, or all at once from the header ("Publish N draft replies").
-- On a locked (pending or published) review the Reply button is hidden. Resolve/Unresolve is still shown.
+- On a review pending on GitHub the Reply button is hidden. Resolve/Unresolve is still shown.
 
 ## PR header and actions
 
@@ -39,15 +39,17 @@ All GitHub access goes through the [`gh` CLI](https://cli.github.com/). The app 
 Only reviews on a GitHub PR can be published. Local virtual-PR reviews are export-only.
 
 - **Publish as draft** (the primary button) stages the review on GitHub as a **PENDING** review (the `event` is omitted), visible only to you. Locally the review becomes `published_pending` and is locked.
-  - **Submit review** sends the pending review with the stored verdict and locks it as published.
+  - **Submit review** sends the pending review with the stored verdict and records it as a publication.
   - **Discard pending review** deletes it on GitHub and unlocks the local draft.
   - A pending review cannot be deleted locally until it is discarded.
   - GitHub allows one pending review per reviewer per PR; a conflict is reported with a clear message.
 - **Publish now** (dropdown) posts immediately as Comment, Approve or Request changes, after a confirmation. It cannot be undone.
 - A Comment review with no comments and no summary is rejected. Approve and Request changes may be empty.
 - Comments are re-anchored to the review's pin before publishing. After a one-shot publish the app makes a best-effort capture of GitHub's comment ids.
-- Published reviews are locked: no edits, no second publish.
-- After publishing or submitting with **Comment** or **Request changes**, the app starts a fresh draft on the same PR (at its live head) and swaps it into the review's tab. After **Approve** the tab closes.
+- A review can be published again. Each submission is recorded as a publication (GitHub review id, verdict, summary, pin), and the comments it sent are marked with it:
+  - The next publish sends only comments not sent yet. The summary and verdict are cleared after each publish.
+  - Sent comments are hidden in the diff, where their GitHub thread shows them; the **Pub** comment filter shows them read-only. Reply to them from the GitHub thread.
+  - After **Approve** the tab closes; otherwise the same review stays open for the next round.
 
 ## Clean up closed PRs
 

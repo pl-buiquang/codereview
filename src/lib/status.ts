@@ -7,7 +7,5 @@ export function statusLabel(status: Review["status"]): string {
 
 /** The `.badge` modifier class for a review status pill. */
 export function statusBadgeClass(status: Review["status"]): string {
-  if (status === "draft") return "badge-draft";
-  if (status === "published_pending") return "badge-pending";
-  return "badge-pr";
+  return status === "published_pending" ? "badge-pending" : "badge-draft";
 }

@@ -21,7 +21,7 @@ function verdictLabel(summary: ReviewSummary): string {
 }
 
 /** Switches between the several reviews a target can accumulate — e.g. one
- *  published round and a new draft for a second pass. Hidden unless
+ *  draft per kind of pass. Hidden unless
  *  the target has more than one review. */
 export function ReviewSwitcher({ targetId, currentReviewId }: { targetId: number; currentReviewId: number }) {
   const openReview = useUIStore((s) => s.openReview);

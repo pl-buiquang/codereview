@@ -548,7 +548,7 @@ function BaseField({ pr, base, repoId }: { pr: PrRef; base: PrBase; repoId: numb
     queryFn: () => api.listReviews(null),
     enabled: parent != null,
   });
-  // Unpublished review first; list_reviews is newest-first.
+  // list_reviews is newest-first.
   const parentReviews = parent
     ? (reviews.data ?? []).filter(
         (r) =>
@@ -557,7 +557,7 @@ function BaseField({ pr, base, repoId }: { pr: PrRef; base: PrBase; repoId: numb
           r.repo_remote?.toLowerCase() === `${pr.owner}/${pr.name}`.toLowerCase(),
       )
     : [];
-  const parentReview = parentReviews.find((r) => r.review.status !== "published") ?? parentReviews[0];
+  const parentReview = parentReviews[0];
 
   const repoLink = (label: string, title: string, focus: { ref: string | null; sha: string | null }) =>
     repoId != null ? (

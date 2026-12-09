@@ -36,6 +36,7 @@ export function matchesCommentFilter(item: FilterableComment, f: CommentFilter):
   if (f.resolution === "resolved" && !item.isResolved) return false;
   if (f.publish === "publish" && !item.toPublish) return false;
   const s = f.source;
+  if (item.source === "published") return s === "published";
   if (s === "all") return true;
   if (s === "ai") return isAiTag(item.tag);
   if (s === "local" || isAiTag(s as CommentTag)) return item.tag === s;
@@ -46,7 +47,7 @@ export function matchesCommentFilter(item: FilterableComment, f: CommentFilter):
 export function localCommentItem(root: Comment): FilterableComment {
   return {
     isResolved: root.resolved_at != null,
-    source: root.github_comment_id != null ? "published" : "draft",
+    source: root.publication_id != null ? "published" : "draft",
     tag: root.tag,
     toPublish: isToPublish(root),
   };
@@ -57,7 +58,7 @@ export function isToPublish(c: Comment): boolean {
   return (
     c.parent_id == null &&
     c.github_thread_root_id == null &&
-    c.github_comment_id == null &&
+    c.publication_id == null &&
     willPublish(c)
   );
 }

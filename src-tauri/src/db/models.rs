@@ -213,6 +213,8 @@ pub struct Comment {
     /// publishes an AI comment, `Some(false)` keeps an untagged one local. `local` always wins.
     #[serde(default)]
     pub publish: Option<bool>,
+    #[serde(default)]
+    pub publication_id: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -238,6 +240,7 @@ impl Comment {
             github_thread_root_id: row.get("github_thread_root_id")?,
             tag: row.get("tag")?,
             publish: row.get("publish")?,
+            publication_id: row.get("publication_id")?,
             created_at: row.get("created_at")?,
             updated_at: row.get("updated_at")?,
         })

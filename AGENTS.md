@@ -45,8 +45,10 @@ args ↔ Rust snake_case params, so `invoke("add_comment", { filePath })` maps t
 - A **review** is the user-managed unit (body + verdict `event` + `status`). Many reviews can share
   one target. Everything **autosaves** — there is no save button; each comment/body/verdict edit
   hits the DB immediately, so closing and reopening reconstructs the review from `get_review`.
-- Published reviews are **locked**: `ensure_draft()` rejects edits/deletes once `status='published'`,
-  and a review can't be re-published.
+- Publishing never locks a review: each submission is a `review_publication` row and the comments
+  it sent get `publication_id`. Sent comments are read-only (`ensure_comment_editable`), skipped by
+  the next publish (`is_publishable`) and hidden in the diff, where the GitHub thread shows them.
+  The review returns to an empty `draft` for the next round. Only `published_pending` locks it.
 
 **Two diff sources, one code path:** `review_diff` branches on `target.kind` — GitHub PRs call
 `gh pr diff`, local targets call `git diff`. Local diffs default to **three-dot** (`base...head`,

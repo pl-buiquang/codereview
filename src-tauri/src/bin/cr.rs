@@ -70,7 +70,7 @@ enum Cmd {
         target: CreateTarget,
     },
     /// Start another draft review on the same PR / local diff as <review-id>,
-    /// even if it already has an unpublished one (e.g. a second pass with a
+    /// even if it already has one (e.g. a second pass with a
     /// different kind of comment)
     New { review_id: i64 },
     /// Update a review's body or verdict
@@ -270,7 +270,7 @@ enum BoardMetaAction {
 
 #[derive(Subcommand)]
 enum CreateTarget {
-    /// Open the review of a local diff between two refs: its unpublished
+    /// Open the review of a local diff between two refs: its latest
     /// review if any, else a new one
     Local {
         repo_id: i64,
@@ -279,11 +279,11 @@ enum CreateTarget {
         /// Use three-dot diff (merge-base semantics, like GitHub PRs)
         #[arg(long)]
         three_dot: bool,
-        /// No-op, kept for old scripts: an unpublished review is always reused
+        /// No-op, kept for old scripts: the latest review is always reused
         #[arg(long, hide = true)]
         reuse_draft: bool,
     },
-    /// Open the review of a GitHub PR: its unpublished review if any, else a new one.
+    /// Open the review of a GitHub PR: its latest review if any, else a new one.
     /// Accepts either a GitHub URL (https://github.com/owner/name/pull/123)
     /// or three positional args: owner name number.
     Pr {
@@ -293,7 +293,7 @@ enum CreateTarget {
         name: Option<String>,
         /// PR number (required when not using a URL)
         number: Option<i64>,
-        /// No-op, kept for old scripts: an unpublished review is always reused
+        /// No-op, kept for old scripts: the latest review is always reused
         #[arg(long, hide = true)]
         reuse_draft: bool,
     },
@@ -1157,7 +1157,7 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
                     )
                 })?;
                 let r = review::create_review_impl(
-                    &conn, repo_id, repo_path, &base_ref, &head_ref, three_dot, false,
+                    &conn, repo_id, repo_path, &base_ref, &head_ref, three_dot,
                 )?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&r)?);
@@ -1202,7 +1202,6 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
                     &repo_name,
                     pr_number,
                     &base_paths,
-                    false,
                 )?;
                 if json {
                     println!("{}", serde_json::to_string_pretty(&r)?);

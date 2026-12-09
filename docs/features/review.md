@@ -99,18 +99,18 @@ For a RIGHT-side selection or comment, the composer shows "± Insert suggestion"
 
 Each review pins its own `base_sha` / `head_sha` ([ADR 0001](../adr/0001-pin-lives-on-review.md)). Reopening or refreshing the PR never moves an existing review.
 
-- When the branch moves past the pin, the header shows a "new commits" badge. On a draft, **Update review** moves the pin to the latest commits and re-anchors the comments. A comment on a line the diff rewrote or moved is looked up by its text in the new revision (trimmed lines, plus up to 3 lines of context; a unique best match only, never a lone `}` or blank line). A toast reports how many moved (and how many of those were found by content) and how many could not follow (marked outdated). Published reviews never move.
+- When the branch moves past the pin, the header shows a "new commits" badge. On a draft, **Update review** moves the pin to the latest commits and re-anchors the comments. A comment on a line the diff rewrote or moved is looked up by its text in the new revision (trimmed lines, plus up to 3 lines of context; a unique best match only, never a lone `}` or blank line). A toast reports how many moved (and how many of those were found by content) and how many could not follow (marked outdated). A review pending on GitHub never moves.
 - A comment anchored to a SHA its side has since moved past gets an `outdated · <sha>` badge, and the header shows "outdated comments".
 - Review actions menu > **Re-anchor comments** moves comments onto the review's commits and clears the badges (drafts only).
 
 ## Other
 
 - **Track on board.** For a PR that isn't on the Board (never tracked, or discarded), the review actions menu offers **Track on board**.
-- **One open review per target.** Opening a PR or virtual PR from anywhere (Board, Inbox, Conversations, command palette, repository view, deep links, `cr create`) resumes its unpublished review (draft or pending on GitHub). A new review is created only when the target has none, or all of them are published.
-- **Review switcher.** A target can have several reviews (for example a published round and a new draft). The header switcher appears only when there is more than one, and lets you start a new review on the same target once every review on it is published.
+- **One open review per target.** Opening a PR or virtual PR from anywhere (Board, Inbox, Conversations, command palette, repository view, deep links, `cr create`) resumes its latest review (draft or pending on GitHub). A new review is created only when the target has none.
+- **Review switcher.** A target can have several reviews (for example one per kind of pass). The header switcher appears only when there is more than one.
 - **Stack navigation.** On a PR in a GitHub native stack, ‹ / › after `#N` open the review of the nearest open PR below / above it (found or created, in its own tab). They read the mirror, so they show at once when the stack is known; the header's PR fetch also mirrors the stack's other PRs, so they fill in when it lands. An end of the stack has no arrow.
 - **Autosave.** There is no save button. Comment text saves 400 ms after you stop typing; other edits hit the database as you make them.
-- **Published reviews are locked.** Once published, edits and deletes are rejected, and a review cannot be published again. A review that is pending on GitHub must be submitted or discarded before editing. Viewed-file state, panel widths and sidebar state still change. Start a new review from the switcher for another round.
+- **Publishing keeps the review open.** Comments a publish sent are read-only and hidden (see [Publishing](github.md#publishing)); everything else stays editable for the next round. A review that is pending on GitHub must be submitted or discarded before editing. Viewed-file state, panel widths and sidebar state still change.
 - Export, import and clipboard: see [Import and export](import-export.md).
 
 ## Keyboard shortcuts

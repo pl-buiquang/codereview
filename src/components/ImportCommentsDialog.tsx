@@ -43,7 +43,7 @@ export function ImportCommentsDialog({
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of sourceQuery.data?.comments ?? []) {
-      if (c.parent_id != null || c.github_comment_id != null || c.github_thread_root_id != null) continue;
+      if (c.parent_id != null || c.publication_id != null || c.github_thread_root_id != null) continue;
       const k = c.tag ?? "mine";
       m.set(k, (m.get(k) ?? 0) + 1);
     }

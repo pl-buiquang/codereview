@@ -308,7 +308,7 @@ export function FileJumpList({
         body: c.body,
         isResolved: c.resolved_at != null,
         createdAt: c.created_at,
-        source: c.github_comment_id != null ? "published" : "draft",
+        source: c.publication_id != null ? "published" : "draft",
         tag: c.tag,
         toPublish: isToPublish(c),
         scrollId: String(c.id),
@@ -317,7 +317,7 @@ export function FileJumpList({
           key: `local-reply:${r.id}`,
           body: r.body,
           createdAt: r.created_at,
-          source: r.github_comment_id != null ? ("published" as const) : ("draft" as const),
+          source: r.publication_id != null ? ("published" as const) : ("draft" as const),
         })),
       });
     }
@@ -477,6 +477,7 @@ export function FileJumpList({
   const presentAiSubtags = AI_SUBTAGS.filter((t) => displayItems.some((i) => i.tag === t));
   const hasLocalComments = displayItems.some((i) => i.tag === "local");
   const hasTaggedComments = hasAiComments || hasLocalComments;
+  const hasSentComments = displayItems.some((i) => i.source === "published");
 
   return (
     <nav className={`jump-list${paneCollapsed ? " jump-list--collapsed" : ""}`}>
@@ -609,7 +610,7 @@ export function FileJumpList({
                     </button>
                   ))}
                 </div>
-                {(hasGithubThreads || hasTaggedComments) && (
+                {(hasGithubThreads || hasTaggedComments || hasSentComments) && (
                   <div className="comment-filter-group">
                     {(
                       [

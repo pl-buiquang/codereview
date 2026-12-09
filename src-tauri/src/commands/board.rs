@@ -298,7 +298,7 @@ pub fn board_list_impl(conn: &Connection) -> AppResult<Vec<BoardCardWithExtras>>
              JOIN target t ON t.id = rv.target_id
              JOIN repository r ON r.id = t.repo_id
              WHERE t.kind = 'github_pr'
-             ORDER BY rv.status = 'published', rv.updated_at DESC",
+             ORDER BY rv.updated_at DESC",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -749,14 +749,7 @@ pub async fn board_open_review(
     db: State<'_, Db>,
 ) -> AppResult<Review> {
     let (owner, name, number) = pr_card_coords(&db, &card_id)?;
-    crate::commands::review::create_review_for_pr_impl(
-        &db,
-        &owner,
-        &name,
-        number,
-        &base_paths,
-        true,
-    )
+    crate::commands::review::create_review_for_pr_impl(&db, &owner, &name, number, &base_paths)
 }
 
 /// Open the PR card's review (as `board_open_review`), ensure its chat/edit
@@ -774,7 +767,6 @@ pub async fn board_open_vscode(
         &name,
         number,
         &base_paths,
-        true,
     )?;
     let worktree_path = crate::commands::chat::ensure_chat_worktree(review.id, db).await?;
     crate::commands::worktree::open_in_vscode(worktree_path, None, None)
@@ -797,7 +789,6 @@ pub async fn board_open_shell(
         &name,
         number,
         &base_paths,
-        true,
     )?;
     let worktree_path = crate::commands::chat::ensure_chat_worktree(review.id, db).await?;
     crate::terminal::open_shell(
@@ -830,7 +821,6 @@ pub async fn board_open_agent(
         &name,
         number,
         &base_paths,
-        true,
     )?;
     let worktree_path = crate::commands::chat::ensure_chat_worktree(review.id, db.clone()).await?;
     let live = crate::commands::sessions::live_session_ids();

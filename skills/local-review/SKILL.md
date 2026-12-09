@@ -137,8 +137,8 @@ Announce one line and proceed without asking, e.g. `Auto: 820 lines / 24 files, 
 cr create pr <owner> <name> <number> --json
 cr create local <repo-id> <base-ref> <head-ref> --three-dot --json
 ```
-`cr create` reuses the target's unpublished review if there is one (so the analysis lands next to comments
-the user already wrote) and creates one only when none exists or all are published. For a `<review-id>`
+`cr create` reuses the target's latest review if there is one (so the analysis lands next to comments
+the user already wrote) and creates one only when none exists. For a `<review-id>`
 target skip creation. Capture the review id `RID` (`id` field). If
 creation errors with "gh: not found" or similar, tell the user to run `gh auth login`.
 
