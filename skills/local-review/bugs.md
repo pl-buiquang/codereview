@@ -21,7 +21,9 @@ finding you can only argue from the diff is usually wrong or already handled els
 
 For every changed function, handler, component or query, list the risks it carries in `bugs.json`
 under `plan` (§6), each with the code you must read to settle it. Then settle them one by one and record
-the verdict: `finding`, or `dropped: <reason>`. Don't stop after the first finding.
+the verdict: `finding`, or `dropped: <reason>`. A drop reason must rule out **every** path into the risk
+(each caller, each input shape, each exit), not one case of it: if you refuted a narrower case than the
+risk you wrote down, keep checking. Don't stop after the first finding.
 
 ## 2. Checklist
 
@@ -88,7 +90,8 @@ Add `suggestion` only when the fix is small and local:
 - at most 5 lines replaced, in one file;
 - no new exported symbol, parameter, file, import or dependency, and no behaviour change beyond the defect.
 
-`suggestion.lines` is the full replacement text of those lines, with the file's indentation. Copy the
+`suggestion.current` is the exact text of lines `start_line`…`line` as they are now, and
+`suggestion.lines` is their full replacement, with the file's indentation. Copy the
 current lines with `Read` (or `git -C WT show HEAD:<path>`) before editing them. Otherwise leave `suggestion` out and
 describe the change in `fix`.
 
@@ -120,7 +123,7 @@ Write `/tmp/cr-RID/bugs.json`:
         "outcome": "The export shows the amount in the default currency"
       },
       "fix": "One concrete change.",
-      "suggestion": { "start_line": 87, "line": 88, "lines": "  return serialize(order, { currency });" }
+      "suggestion": { "start_line": 87, "line": 88, "current": "  const currency = order.currency;\n  return serialize(order);", "lines": "  const currency = order.currency;\n  return serialize(order, { currency });" }
     }
   ]
 }

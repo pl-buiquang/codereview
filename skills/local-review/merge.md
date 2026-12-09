@@ -39,7 +39,7 @@ Convert each layer's findings to one shape:
 
 Source labels: `codex`, `bugs`, `spec`, `standards`, `readiness`, `coverage`.
 
-`suggestion` (`{start_line, line, lines}` or null) comes from Bugs, Standards and Spec findings that carry one
+`suggestion` (`{start_line, line, current, lines}` or null) comes from Bugs, Standards and Spec findings that carry one
 (`bugs.md` §5, `critique.md` §4). Every other source has none.
 
 - **Codex**: `payload.result` holds `verdict` (`approve` | `needs-attention`), `summary`, `findings`,
@@ -114,10 +114,13 @@ the comment is published. Post it only when **all** hold:
 
 - the finding is line-anchored (§2) and `start_line`…`line` lie inside that same hunk, side RIGHT;
 - at most 5 lines are replaced;
+- `suggestion.current` equals lines `start_line`…`line` of the head file, character for character (drop the
+  suggestion when it is missing or differs: the range is wrong);
 - the current lines (`git -C WT show HEAD:<file>`, or the `+`/context lines of `cr diff RID` when `WT` is
   empty) are what the finding describes, and `lines` changes only what the finding names;
 - `lines` adds no new exported symbol, parameter, import, file or dependency;
-- the finding is not a Spec `missing` or `scope-creep` finding and not a Coverage finding.
+- the finding is not a Spec `missing` or `scope-creep` finding, and not a Coverage or Readiness finding
+  (drop any `suggestion` those carry).
 
 Otherwise drop the suggestion and keep the prose `**Fix:**`. A passing suggestion replaces the `**Fix:**`
 line with:

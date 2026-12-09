@@ -89,13 +89,14 @@ finding count and its worst finding (at most 150 words, no full findings). The f
       "kind": "violation | smell | missing | scope-creep | wrong",
       "ref": "CLAUDE.md: 'Errors are returned, never thrown'  /  spec: 'retry at most 3 times'",
       "fix": "One concrete change.",
-      "suggestion": { "start_line": 41, "line": 42, "lines": "  for (let i = 0; i < MAX_RETRIES; i++) {" }
+      "suggestion": { "start_line": 42, "line": 42, "current": "  while (true) {", "lines": "  for (let i = 0; i < MAX_RETRIES; i++) {" }
     }
   ]
 }
 ```
 
-`suggestion` is optional: the exact replacement for lines `start_line`…`line` of the new file, under the
+`suggestion` is optional: `current` is the exact text of lines `start_line`…`line` of the new file and
+`lines` their replacement, under the
 same limits as the Bug hunter's (`bugs.md` §5: one hunk, at most 5 lines, no new public surface). Leave it
 out for `missing` and `scope-creep` findings and whenever the fix isn't a small local edit.
 
