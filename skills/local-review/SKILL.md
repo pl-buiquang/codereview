@@ -112,7 +112,11 @@ gh pr view <n> -R <owner>/<repo> --json title,labels,additions,deletions,changed
 gh api user --jq .login
 ```
 Branch mode: always "mine", size from `git -C <repo> diff --shortstat <base>...<head>`.
-`<review-id>` target: auto picks from the review's own size (Step 1c onwards), counting it as not mine.
+`<review-id>` target: auto picks from the review's own size (Step 1c onwards). Ownership comes from
+`cr show RID --json`: a `target.kind = "github_pr"` is mine when
+`gh pr view <target.github_pr_number> -R <remote_owner>/<remote_name> --json author --jq .author.login`
+equals `gh api user --jq .login`; a `local` target is always mine, as in branch mode. Resolve it for every
+`<review-id>` target, not only in auto mode: the Readiness agent depends on it (Step 3).
 
 **1b. Auto mode** picks a review depth. Size is *effective* lines (additions + deletions) and files.
 
@@ -179,8 +183,8 @@ Send **one message** containing all of:
 - A focus to generate (Step 1e, or `--focus`): the **Focus agent**.
 - `--coverage` (or depth `normal`/`advanced`): the **Coverage agent**.
 - `--critique` (or any depth): the **Standards agent**, the **Spec agent** and the **Bug hunter agent**.
-- `--critique` (or any depth) on a PR that is mine (author = `gh api user --jq .login`; branch mode is
-  always mine): the **Readiness agent**.
+- `--critique` (or any depth) on a PR that is mine (author = `gh api user --jq .login`; branch mode and
+  local `<review-id>` targets are always mine; a PR `<review-id>` target uses the Step 1a lookup): the **Readiness agent**.
 - `--with-replies`: the **Reply agent**.
 
 Every agent is `Agent` with `subagent_type: general-purpose` and a self-contained brief. Common header
