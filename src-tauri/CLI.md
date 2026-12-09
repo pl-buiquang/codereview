@@ -72,6 +72,7 @@ cr publish <review-id>             # Publish the review to GitHub
 
 ```bash
 cr comment add <review-id> --file <path> --line <n> --side LEFT|RIGHT --body <text>
+cr comment add <review-id> --file <path> --start-line <s> --line <n> --body <text>   # Range s..n
 cr comment add-file <review-id> --file <path> --body <text>   # Whole-file comment
 cr comment update <comment-id> --body <text>
 cr comment delete <comment-id>

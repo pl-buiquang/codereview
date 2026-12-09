@@ -338,6 +338,16 @@ fn parse_tag(tag: &str) -> Option<&str> {
     (tag != "none").then_some(tag)
 }
 
+fn range_start(start_line: Option<i64>, line: i64) -> AppResult<Option<i64>> {
+    match start_line {
+        Some(s) if s == line => Ok(None),
+        Some(s) if s < 1 || s > line => Err(AppError::Other(format!(
+            "--start-line {s} must be between 1 and --line {line}"
+        ))),
+        other => Ok(other),
+    }
+}
+
 #[derive(Subcommand)]
 enum CommentAction {
     /// Add a line-level comment
@@ -349,6 +359,9 @@ enum CommentAction {
         /// Line number in the diff
         #[arg(long)]
         line: i64,
+        /// First line of a multi-line range ending at --line (same side)
+        #[arg(long)]
+        start_line: Option<i64>,
         /// Which side: LEFT (old/deleted) or RIGHT (new/added)
         #[arg(long, default_value = "RIGHT")]
         side: String,
@@ -1237,10 +1250,12 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
                 review_id,
                 file,
                 line,
+                start_line,
                 side,
                 body,
                 tag,
             } => {
+                let start_line = range_start(start_line, line)?;
                 let conn = db.0.lock().unwrap();
                 let c = review::add_comment_impl(
                     &conn,
@@ -1248,7 +1263,7 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
                     file,
                     side,
                     line,
-                    None, // start_line
+                    start_line,
                     None, // diff_hunk
                     body,
                     None, // anchored_head_sha
@@ -1995,5 +2010,23 @@ fn truncate(s: &str, max: usize) -> String {
         format!("{}...", &s[..max.saturating_sub(3)])
     } else {
         s.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::range_start;
+
+    #[test]
+    fn range_start_keeps_a_range_and_drops_a_single_line() {
+        assert_eq!(range_start(Some(3), 7).unwrap(), Some(3));
+        assert_eq!(range_start(Some(7), 7).unwrap(), None);
+        assert_eq!(range_start(None, 7).unwrap(), None);
+    }
+
+    #[test]
+    fn range_start_rejects_a_start_after_the_line() {
+        assert!(range_start(Some(8), 7).is_err());
+        assert!(range_start(Some(0), 7).is_err());
     }
 }

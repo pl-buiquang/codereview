@@ -79,6 +79,7 @@ cr export 12 --format json -o review.json
 ```bash
 cr comment add 12 --file src/api.ts --line 40 --body "Why not reuse fetchUser?"
 cr comment add 12 --file src/api.ts --line 40 --body "Keep" --tag none      # publishable
+cr comment add 12 --file src/api.ts --start-line 38 --line 40 --body "..."   # range 38-40
 cr threads acme widget 99 --json                  # find thread comment ids
 cr comment draft-reply 12 --thread-comment-id 123456 --file src/api.ts --line 40 --body "Fixed in abc123"
 cr comment publish-replies 12
