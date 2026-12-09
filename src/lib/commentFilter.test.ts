@@ -48,7 +48,7 @@ describe("matchesCommentFilter", () => {
   });
 
   it("published comments show only under the published filter", () => {
-    expect(matchesCommentFilter(item({ source: "published" }), f())).toBe(false);
+    expect(matchesCommentFilter(item({ source: "published" }), f({}))).toBe(false);
     expect(matchesCommentFilter(item({ source: "published" }), f({ source: "draft" }))).toBe(false);
     expect(matchesCommentFilter(item({ source: "published" }), f({ source: "published" }))).toBe(true);
   });
