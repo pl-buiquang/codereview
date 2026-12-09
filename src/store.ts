@@ -22,7 +22,7 @@ export interface Tab {
 }
 
 const HOME_TAB: Tab = { id: "home", kind: "home" };
-const reviewTabId = (reviewId: number) => `review-${reviewId}`;
+export const reviewTabId = (reviewId: number) => `review-${reviewId}`;
 
 export interface GraphFocus {
   repoId: number;

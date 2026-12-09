@@ -5,7 +5,7 @@ import { currentShortcutBindings, parseRepoBasePaths, useSettingsStore } from ".
 import { isEditableTarget } from "../lib/keyboard";
 import { actionFor } from "../lib/shortcuts";
 import { toast } from "../lib/toast";
-import { useUIStore } from "../store";
+import { reviewTabId, useUIStore } from "../store";
 import type { StackNeighbor } from "../lib/types";
 import { Icon } from "./icons";
 
@@ -25,6 +25,7 @@ export function StackNav({
   const queryClient = useQueryClient();
   const openReview = useUIStore((s) => s.openReview);
   const replaceReview = useUIStore((s) => s.replaceReview);
+  const setActiveTab = useUIStore((s) => s.setActiveTab);
   const repoBasePaths = useSettingsStore((s) => s.repoBasePaths);
   const replacesTab = useSettingsStore((s) => s.stackNavReplacesTab);
   const { data } = useQuery({
@@ -35,7 +36,9 @@ export function StackNav({
     mutationFn: (n: number) => api.createReviewForPr(owner, name, n, parseRepoBasePaths(repoBasePaths)),
     onSuccess: (review) => {
       queryClient.invalidateQueries({ queryKey: ["reviews"] });
-      if (replacesTab) replaceReview(reviewId, review.id);
+      const tabId = reviewTabId(review.id);
+      if (useUIStore.getState().tabs.some((t) => t.id === tabId)) setActiveTab(tabId);
+      else if (replacesTab) replaceReview(reviewId, review.id);
       else openReview(review.id);
     },
     onError: (e, n) => toast.error(`Failed to open PR #${n}: ${String(e)}`),

@@ -55,6 +55,24 @@ describe("StackNav", () => {
     await waitFor(() => expect(replaceReview).toHaveBeenCalledWith(7, 43));
   });
 
+  it("switches to the neighbour's tab when it is already open", async () => {
+    const replaceReview = vi.fn();
+    const setActiveTab = vi.fn();
+    useUIStore.setState({
+      replaceReview,
+      setActiveTab,
+      tabs: [...useUIStore.getState().tabs, { id: "review-43", kind: "review", reviewId: 43 }],
+    });
+    useSettingsStore.setState({ stackNavReplacesTab: true });
+    prStackNeighbors.mockResolvedValue({ prev: null, next: { number: 3, title: "top", isDraft: false } });
+    createReviewForPr.mockResolvedValue({ id: 43 });
+    renderNav();
+    await userEvent.setup().click(await screen.findByLabelText("Next in stack: #3"));
+    await waitFor(() => expect(setActiveTab).toHaveBeenCalledWith("review-43"));
+    expect(replaceReview).not.toHaveBeenCalled();
+    useUIStore.setState({ tabs: useUIStore.getState().tabs.filter((t) => t.id !== "review-43") });
+  });
+
   it("opens the neighbour's review in a new tab when the setting is off", async () => {
     const openReview = vi.fn();
     useUIStore.setState({ openReview });
