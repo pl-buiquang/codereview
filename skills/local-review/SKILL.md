@@ -192,7 +192,9 @@ for all briefs:
 
 > Review id: RID. Checkout: WT (empty = none; use `cr diff RID`). Scratch dir: /tmp/cr-RID/. Skill
 > directory: <dir>. Flags: <the resolved layer flags>. You run non-interactively: don't ask the user, don't
-> open the app, don't publish anything. Finish with a report of at most 150 words.
+> open the app, don't publish anything. Headless runs only allow `cr`, `git`, `jq`, `gh`, `node`, `ls`,
+> `mkdir` and `test` in Bash: never `cd` (use `git -C <dir>` and the Read/Grep tools), and chain nothing
+> but those, with pipes at most. Finish with a report of at most 150 words.
 
 Then per agent:
 

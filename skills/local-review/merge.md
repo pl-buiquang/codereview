@@ -129,7 +129,10 @@ line with:
 ```
 ````
 
-Post commands (a suggestion passes its range; drop `--start-line` when it equals `--line`):
+Post commands. For a suggestion, `--start-line` and `--line` are `suggestion.start_line` and
+`suggestion.line`, never the finding's `line` (drop `--start-line` when the two are equal). After posting,
+check each suggestion comment with `cr show RID --json`: its `start_line`/`line` must equal the
+suggestion's range. If not, delete it (`cr comment delete <id>`) and repost it right:
 
 ```bash
 cr comment add RID --file <path> --line <n> --side RIGHT --body "…" --tag <tag>
