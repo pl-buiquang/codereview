@@ -10,6 +10,7 @@ Inputs (each optional):
 | File | From | Content |
 |---|---|---|
 | `standards.json`, `spec.json` | Standards / Spec agents | `{"skipped": null \| "reason", "findings": [...]}`, see `critique.md` §4 |
+| `bugs.json` | Bug hunter agent | same format plus `severity`, `evidence`, `suggestion`, see `bugs.md` §6 |
 | `readiness.json` | Readiness agent (own PRs) | same format, see `readiness.md` |
 | `codex.json` | Codex run | the companion's JSON payload (parse as below) |
 | `codex-skipped.txt` | orchestrator | why Codex was skipped or failed |
@@ -22,7 +23,7 @@ A missing file for a layer that ran means that layer failed: note it in the repo
 Convert each layer's findings to one shape:
 
 ```
-{file, line, line_end, side, severity, sources, tag, title, body, fix, ref}
+{file, line, line_end, side, severity, sources, tag, title, body, fix, ref, suggestion}
 ```
 
 `severity` is `critical | high | medium | low`. `sources` is a list (it grows in §3).
@@ -30,12 +31,16 @@ Convert each layer's findings to one shape:
 | Source | Take | Severity | Tag |
 |---|---|---|---|
 | Codex adversarial | `payload.result.findings`; drop `confidence < 0.3`; `line = line_start`, `fix = recommendation`, `ref = "confidence <n>"` | its own `severity` | `ai:codex` |
+| Bugs | `findings`; `ref` = `evidence.read`, and the body gets `**Scenario:** <evidence.input> → <evidence.outcome>` | its own `severity` (`critical` → high) | `ai:review` |
 | Spec | `findings` | `wrong` → high, `missing` → medium, `scope-creep` → low | `ai:review` |
 | Standards | `findings` | `violation` (documented rule) → medium, `smell` → low | `ai:review` |
 | Readiness | `findings` | `stack`, `body-drift`, `out-of-scope` → medium; `vocabulary`, `sibling-spec` → low | `ai:review` |
 | Coverage | `findings` | `refactor-risk` → high, `test-changed` → medium, `untested`/`weak-test` → medium on a `review`/`critical` hunk, low elsewhere | `ai:coverage` |
 
-Source labels: `codex`, `spec`, `standards`, `readiness`, `coverage`.
+Source labels: `codex`, `bugs`, `spec`, `standards`, `readiness`, `coverage`.
+
+`suggestion` (`{start_line, line, lines}` or null) comes from Bugs, Standards and Spec findings that carry one
+(`bugs.md` §5, `critique.md` §4). Every other source has none.
 
 - **Codex**: `payload.result` holds `verdict` (`approve` | `needs-attention`), `summary`, `findings`,
   `next_steps`. If it is null (see `payload.parseError`), record "codex returned unparseable output" and put
@@ -64,10 +69,11 @@ findings.
 Merge each group into one finding:
 
 - `severity`: the highest in the group.
-- `sources`: all of them, ordered codex, spec, standards, readiness, coverage.
+- `sources`: all of them, ordered codex, bugs, spec, standards, readiness, coverage.
 - `tag`: from the first source in the order `ai:codex` > `ai:review` > `ai:coverage`.
 - `body`: the clearest body, plus one line per other source if it adds something.
 - `fix`: the most concrete fix. Coverage's test to write stays as `**Test to add:**`.
+- `suggestion`: the one from the finding whose `fix` you kept, if it has one; otherwise any member's.
 
 Don't merge within one layer: the layer already did that.
 
@@ -80,7 +86,7 @@ touched: unedited, unresolved, without replies; focus notes are never removed):
 cr comment prune RID --tag ai:review --tag ai:codex --tag ai:coverage    # only the tags of layers that ran
 ```
 
-Pass `--tag ai:review` when Standards, Spec or Readiness ran, `--tag ai:codex` when Codex ran (adversarial),
+Pass `--tag ai:review` when Bugs, Standards, Spec or Readiness ran, `--tag ai:codex` when Codex ran (adversarial),
 `--tag ai:coverage` when Coverage ran. A layer that was skipped or failed keeps its old comments: don't pass
 its tag.
 
@@ -100,8 +106,34 @@ machine-read: the focus agent floors tiers from it (`focus.md`), so keep the exa
 `**[<severity> · ` start. Then the body, then `**Fix:** …` (coverage: `**Tests found:** <ref>` and
 `**Test to add:** <fix>`).
 
+### Suggestion blocks
+
+A finding with a `suggestion` is anchored on the suggestion's own range, `suggestion.start_line`…`suggestion.line`
+(not the finding's `line`), and its fix becomes a GitHub suggestion the user can accept in one click once
+the comment is published. Post it only when **all** hold:
+
+- the finding is line-anchored (§2) and `start_line`…`line` lie inside that same hunk, side RIGHT;
+- at most 5 lines are replaced;
+- the current lines (`git -C WT show HEAD:<file>`, or the `+`/context lines of `cr diff RID` when `WT` is
+  empty) are what the finding describes, and `lines` changes only what the finding names;
+- `lines` adds no new exported symbol, parameter, import, file or dependency;
+- the finding is not a Spec `missing` or `scope-creep` finding and not a Coverage finding.
+
+Otherwise drop the suggestion and keep the prose `**Fix:**`. A passing suggestion replaces the `**Fix:**`
+line with:
+
+````
+**Fix:**
+```suggestion
+<lines>
+```
+````
+
+Post commands (a suggestion passes its range; drop `--start-line` when it equals `--line`):
+
 ```bash
 cr comment add RID --file <path> --line <n> --side RIGHT --body "…" --tag <tag>
+cr comment add RID --file <path> --start-line <s> --line <n> --side RIGHT --body "…" --tag <tag>
 cr comment add-file RID --file <path> --body "…" --tag <tag>
 ```
 
@@ -150,6 +182,7 @@ small PR: one sentence of your own on what the change does). Append a section pe
 layer's worst finding:
 
 ```
+## Bugs        — N findings. Worst: …          (or "skipped: …")
 ## Standards   — N findings. Worst: …          (or "skipped: …")
 ## Spec        — N findings. Worst: …          (or "no spec available")
 ## Readiness   — N findings. Worst: …          (own PRs only; body findings are report-only)
@@ -166,7 +199,7 @@ report-only) and the Codex verdict:
 | Condition (first match wins) | Verdict |
 |---|---|
 | any `critical` or `high` finding | `request changes` |
-| any `medium` finding from Standards, Spec or Codex, or Codex `needs-attention` with no finding above `low` | `comment` |
+| any `medium` finding from Bugs, Standards, Spec or Codex, or Codex `needs-attention` with no finding above `low` | `comment` |
 | otherwise: only `low` findings, `medium` ones from Coverage or Readiness only, or none | `approve` |
 
 A merged group counts as Coverage or Readiness only when every one of its `sources` is. With `approve` and
@@ -184,7 +217,8 @@ failed, say `Suggested verdict: none (no finding layer ran)`.
 The summary from §7 (suggested verdict first), including what exists only in the report: file-less findings, low findings on hidden
 hunks, the Codex verdict, summary and next steps, raw or native Codex output. Also give:
 
-- comments pruned and comments added per tag, and how many groups §3 merged;
+- comments pruned and comments added per tag, how many groups §3 merged, and how many comments carry a
+  suggestion block (and how many suggestions were dropped, by reason);
 - the hunks raised (from → to), and the tier counts after the raise;
 - every layer skipped or failed, and why;
 - the worst finding per layer;

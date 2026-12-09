@@ -2,7 +2,7 @@
 
 Runs with the critique layer when the PR or branch is the caller's own. It checks what the author's agent
 tends to get wrong before a reviewer sees the PR. It does not judge code quality (Standards), requirements
-(Spec), bugs (Codex) or tests (Coverage): leave those to the other layers.
+(Spec), bugs (Bug hunter, Codex) or tests (Coverage): leave those to the other layers.
 
 ## Inputs
 

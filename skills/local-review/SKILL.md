@@ -3,8 +3,8 @@ name: local-review
 description: >
   Analyze a GitHub PR (or a local branch diff) in the CodeReview app. Two separate jobs:
   --explain is a reading helper (one explanatory comment per change, no review), and the
-  review runs at two depths: --depth normal (Standards + Spec critique + static test
-  coverage) or --depth advanced (normal + Codex adversarial review + measured coverage).
+  review runs at two depths: --depth normal (Standards + Spec critique + bug hunt + static
+  test coverage) or --depth advanced (normal + Codex adversarial review + measured coverage).
   Review findings get one severity scale, are deduplicated across layers, replace the
   previous run's findings and raise the focus tiers of the hunks they land on (a tiers-only
   focus is generated when none is fresh). With no flag it runs a review sized to the PR.
@@ -12,7 +12,7 @@ description: >
   runs in fresh-context agents, never in the caller's context. Also drafts local replies to
   a PR's existing GitHub review threads. Use when asked to "review PR", "explain PR",
   "local review of PR", "advanced review", "focus review", "triage PR hunks", "filter the
-  noise in PR", "critique PR", "codex review of PR", "coverage review", "how well tested is
+  noise in PR", "critique PR", "find bugs in PR", "codex review of PR", "coverage review", "how well tested is
   PR", "test coverage of PR", "review branch <name>", or "reply to PR comments/threads".
 ---
 
@@ -53,7 +53,7 @@ Subagents cannot spawn subagents, so all fan-out happens from here.
 
 | Depth | Layers |
 |---|---|
-| `--depth normal` | `--critique` (Standards + Spec) + `--coverage` in **static** mode (no test run) |
+| `--depth normal` | `--critique` (Standards + Spec + Bugs) + `--coverage` in **static** mode (no test run) |
 | `--depth advanced` | normal + `--codex` (adversarial) + `--coverage` in **measured** mode |
 
 A review needs a focus so its findings can raise hidden hunks: a **fresh focus is reused**, otherwise a
@@ -66,8 +66,8 @@ reported; the rest continue.
 
 - `--focus [--level focus|thorough|critical]` — tier every hunk with explanation notes (what **Generate
   focus** does in the app); see `focus.md`. Always re-plans.
-- `--critique` — Standards + Spec agents, plus the Readiness agent on your own PRs; see `critique.md`
-  and `readiness.md`
+- `--critique` — Standards + Spec + Bug hunter agents, plus the Readiness agent on your own PRs; see
+  `critique.md`, `bugs.md` and `readiness.md`
 - `--codex[=adversarial|native] ["focus text"]` — Codex review of the checkout; see `codex.md`
 - `--coverage` — how well unit and e2e tests cover the change: a 0–100 score, focus areas, a comment per
   gap and raised tiers on untested hunks; see `coverage.md`. Measured mode. Needs a checkout.
@@ -90,7 +90,7 @@ cargo install --path <skill dir>/../../src-tauri --bin cr
 ```
 
 The instruction files live next to this file. Agents read them, you do not (except `codex.md` §1–3):
-`explain.md`, `focus.md`, `critique.md`, `readiness.md`, `codex.md`, `coverage.md`, `merge.md`, `reply.md`. Pass the skill directory
+`explain.md`, `focus.md`, `critique.md`, `bugs.md`, `readiness.md`, `codex.md`, `coverage.md`, `merge.md`, `reply.md`. Pass the skill directory
 (the directory of this SKILL.md) in every brief.
 
 ## Workflow
@@ -178,7 +178,7 @@ Send **one message** containing all of:
 - `--explain`: the **Explain agent**.
 - A focus to generate (Step 1e, or `--focus`): the **Focus agent**.
 - `--coverage` (or depth `normal`/`advanced`): the **Coverage agent**.
-- `--critique` (or any depth): the **Standards agent** and the **Spec agent**.
+- `--critique` (or any depth): the **Standards agent**, the **Spec agent** and the **Bug hunter agent**.
 - `--critique` (or any depth) on a PR that is mine (author = `gh api user --jq .login`; branch mode is
   always mine): the **Readiness agent**.
 - `--with-replies`: the **Reply agent**.
@@ -199,6 +199,8 @@ Then per agent:
 - **Standards agent** / **Spec agent**: "Read `<dir>/critique.md`; you are the Standards (Spec) agent." It
   gathers its own sources, writes `/tmp/cr-RID/standards.json` (`spec.json`), and reports only the finding
   count and its worst finding.
+- **Bug hunter agent**: "Read `<dir>/bugs.md`." It writes `/tmp/cr-RID/bugs.json` and reports only the
+  finding count and its worst finding.
 - **Readiness agent**: "Read `<dir>/readiness.md`." It writes `/tmp/cr-RID/readiness.json` and reports
   only the finding count and its worst finding.
 - **Coverage agent**: "Read `<dir>/coverage.md`." Plus: "Focus: generated in this run", "Focus: reused" or
@@ -212,7 +214,7 @@ Then per agent:
 Wait for the background Codex run (you are notified; non-zero exit → write `codex failed: <first line of
 stderr>` to `/tmp/cr-RID/codex-skipped.txt`) and for the agents. Then launch one fresh **Merge agent**
 (common header, plus the flags and depth, whether the focus was generated, reused or is absent, and which of
-`standards.json`, `spec.json`, `readiness.json`, `codex.json`, `codex-skipped.txt`, `coverage.json` exist):
+`standards.json`, `spec.json`, `bugs.json`, `readiness.json`, `codex.json`, `codex-skipped.txt`, `coverage.json` exist):
 "Read `<dir>/merge.md`." It normalizes severities, deduplicates across layers, prunes the previous run's
 findings, posts, and raises focus tiers. It returns a report of at most 250 words.
 
