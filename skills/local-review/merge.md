@@ -31,7 +31,7 @@ Convert each layer's findings to one shape:
 | Source | Take | Severity | Tag |
 |---|---|---|---|
 | Codex adversarial | `payload.result.findings`; drop `confidence < 0.3`; `line = line_start`, `fix = recommendation`, `ref = "confidence <n>"` | its own `severity` | `ai:codex` |
-| Bugs | `findings`; `ref` = `evidence.read`, and the body gets `**Scenario:** <evidence.input> → <evidence.outcome>` | its own `severity` (`critical` → high) | `ai:review` |
+| Bugs | `findings` (ignore `plan`); `ref` = `evidence.read`, and the body gets `**Scenario:** <evidence.input> → <evidence.outcome>` | its own `severity` (`critical` → high) | `ai:review` |
 | Spec | `findings` | `wrong` → high, `missing` → medium, `scope-creep` → low | `ai:review` |
 | Standards | `findings` | `violation` (documented rule) → medium, `smell` → low | `ai:review` |
 | Readiness | `findings` | `stack`, `body-drift`, `out-of-scope` → medium; `vocabulary`, `sibling-spec` → low | `ai:review` |
