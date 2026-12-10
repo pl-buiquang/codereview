@@ -8,7 +8,8 @@ Routines, and routines are edited in Sessions → Config. Plain built-in routine
 Sessions → Config splits the list in two. **Routines** are plain: yours, plus Babysit and the issue
 routines, fully editable. **System routines** (focus, explain changes, the two AI review levels, board overview, plan issue, image
 diff report, address PR comments) have a Rust handler that owns their prompt and tools; each shows a short description and
-only four controls: profile, model, timeout and enabled.
+only four controls: profile, model, timeout and enabled. Every app start puts their prompt and tools back to the shipped
+ones, so a prompt change reaches them on the next launch.
 
 A routine runs on its **profile** (empty: the default profile from Settings → AI) and its own **model**
 when set, which a launch can override. **Access** (read only, edit files, full access) is the neutral

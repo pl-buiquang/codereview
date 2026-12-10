@@ -609,7 +609,7 @@ pub fn seed(conn: &Connection) -> AppResult<()> {
 }
 
 /// Built-in keys that were renamed: `(old, new)`. The row keeps its id, run history, profile, model,
-/// timeout and enabled flag; `refresh_ai_review_builtins` then brings its shipped fields up to date.
+/// timeout and enabled flag; `refresh_system_builtins` then brings its shipped fields up to date.
 const RENAMED_KEYS: &[(&str, &str)] = &[
     ("ai_review_critique", "ai_review_normal"),
     ("ai_review_codex", "ai_review_advanced"),
@@ -656,14 +656,11 @@ pub fn migrate_builtin_keys(conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
-/// The AI review routines' prompt and tools belong to the skill they launch, not to the user (the
-/// Config tab only edits their profile, model, timeout and enabled flag), so every start brings those
-/// shipped fields back in line with `DEFAULTS`. Run after `seed`.
-pub fn refresh_ai_review_builtins(conn: &Connection) -> AppResult<()> {
-    for d in DEFAULTS
-        .iter()
-        .filter(|d| matches!(d.handler, Some("ai_review" | "address_pr_comments")))
-    {
+/// A system routine's prompt and tools ship with the app, not with the user (the Config tab only
+/// edits their profile, model, timeout and enabled flag), so every start brings those shipped
+/// fields back in line with `DEFAULTS`. Run after `seed`.
+pub fn refresh_system_builtins(conn: &Connection) -> AppResult<()> {
+    for d in DEFAULTS.iter().filter(|d| d.handler.is_some()) {
         conn.execute(
             "UPDATE routine SET name = ?2, description = ?3, prompt_template = ?4, system_prompt = ?5,
                     system_prompt_mode = ?6, needs_worktree = ?7, permission_mode = ?8, allowed_tools = ?9,
@@ -1150,6 +1147,40 @@ mod tests {
     }
 
     #[test]
+    fn refresh_brings_every_system_builtin_up_to_date_and_leaves_plain_ones() {
+        let conn = open_memory();
+        seed(&conn).unwrap();
+        conn.execute(
+            "UPDATE routine SET system_prompt = 'stale', model = 'opus' WHERE key IN ('focus', 'issue_plan')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE routine SET system_prompt = 'mine' WHERE key = 'issue_implement'",
+            [],
+        )
+        .unwrap();
+        refresh_system_builtins(&conn).unwrap();
+        let row = |key: &str| {
+            conn.query_row(
+                "SELECT system_prompt, model FROM routine WHERE key = ?1",
+                params![key],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            row("focus"),
+            (crate::prompts::FOCUS_DEFAULT.to_string(), "opus".into())
+        );
+        assert_eq!(
+            row("issue_plan"),
+            (ISSUE_PLAN_SYSTEM.to_string(), "opus".into())
+        );
+        assert_eq!(row("issue_implement").0, "mine");
+    }
+
+    #[test]
     fn old_ai_review_routines_migrate_to_the_levels() {
         let conn = open_memory();
         // A database from before the levels: the four layer routines, one with a chosen model, all with runs.
@@ -1185,7 +1216,7 @@ mod tests {
         for _ in 0..2 {
             migrate_builtin_keys(&conn).unwrap();
             seed(&conn).unwrap();
-            refresh_ai_review_builtins(&conn).unwrap();
+            refresh_system_builtins(&conn).unwrap();
         }
         assert_eq!(id_of("ai_review_normal"), Some(critique), "row kept");
         assert_eq!(id_of("ai_review_advanced"), Some(codex));
