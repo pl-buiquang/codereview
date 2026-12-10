@@ -87,6 +87,12 @@ describe("customThemeStyle", () => {
     expect(s.zoom).toBe("1.1");
     expect(customThemeStyle(t, "dark", { preview: true }).zoom).toBeUndefined();
   });
+
+  it("keeps the Open Sans UI font", () => {
+    const t = parseCustomTheme({ uiFont: "open-sans" });
+    expect(t.uiFont).toBe("open-sans");
+    expect(customThemeStyle(t, "light")["--font-ui"]).toBe('"Open Sans", sans-serif');
+  });
 });
 
 describe("contrast", () => {

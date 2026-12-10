@@ -8,7 +8,7 @@ import type { Direction } from "./themes";
  * the picked colours via `color-mix`. `"base"` / an absent colour leaves the base value.
  */
 export const CUSTOM_KNOBS = {
-  uiFont: ["base", "atkinson", "inter", "plex", "geist", "jetbrains", "system"],
+  uiFont: ["base", "atkinson", "inter", "open-sans", "plex", "geist", "jetbrains", "system"],
   monoFont: ["base", "atkinson-mono", "jetbrains", "plex-mono", "geist-mono", "system"],
   textSize: ["base", "small", "large"],
   corners: ["base", "square", "round"],
@@ -180,6 +180,7 @@ export function contrastIssues(theme: CustomTheme): string[] {
 const UI_FONT_STACKS: Record<Exclude<(typeof CUSTOM_KNOBS.uiFont)[number], "base">, string> = {
   atkinson: '"Atkinson Hyperlegible", sans-serif',
   inter: '"Inter", sans-serif',
+  "open-sans": '"Open Sans", sans-serif',
   plex: '"IBM Plex Sans", sans-serif',
   geist: '"Geist Sans", sans-serif',
   jetbrains: '"JetBrains Mono", monospace',

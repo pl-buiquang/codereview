@@ -196,6 +196,7 @@ const OPTION_LABELS: Record<string, string> = {
   base: "Theme default",
   atkinson: "Atkinson Hyperlegible",
   inter: "Inter",
+  "open-sans": "Open Sans",
   plex: "IBM Plex Sans",
   geist: "Geist",
   jetbrains: "JetBrains Mono",

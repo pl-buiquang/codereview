@@ -103,7 +103,7 @@ The app has four base directions: "a" Continuity (Atkinson Hyperlegible, blue, s
 Schema (include only the fields the scope asks for):
 {
   "base": "a" | "b" | "c" | "d",
-  "uiFont": "base" | "atkinson" | "inter" | "plex" | "geist" | "jetbrains" | "system",
+  "uiFont": "base" | "atkinson" | "inter" | "open-sans" | "plex" | "geist" | "jetbrains" | "system",
   "monoFont": "base" | "atkinson-mono" | "jetbrains" | "plex-mono" | "geist-mono" | "system",
   "textSize": "base" | "small" | "large",
   "corners": "base" | "square" | "round",
