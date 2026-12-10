@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::State;
 
@@ -360,11 +360,12 @@ pub async fn chat_send(
 ) -> AppResult<ChatTurnResult> {
     crate::ai_gate::ensure_enabled()?;
     // --- Phase 1: gather context under DB lock ---
-    let (detail, existing_chat, diff_source, chat_template, resolved, switched, replay) = {
+    let (detail, source, existing_chat, diff_source, chat_template, resolved, switched, replay) = {
         let conn = db.0.lock().unwrap();
         let chat_template = crate::prompts::resolve(&conn, crate::prompts::CHAT_SYSTEM)?;
 
         let detail = crate::commands::review::load_detail(&conn, review_id)?;
+        let source = source_target(&conn, &detail.target)?;
 
         let existing_chat: Option<Chat> = conn
             .query_row(
@@ -389,6 +390,7 @@ pub async fn chat_send(
 
         (
             detail,
+            source,
             existing_chat,
             diff_source,
             chat_template,
@@ -410,7 +412,7 @@ pub async fn chat_send(
     let stored_path = existing_chat.as_ref().and_then(|c| c.worktree_path.clone());
     let worktree_path = resolve_chat_worktree(
         repo_path,
-        &detail.target,
+        source.as_ref().unwrap_or(&detail.target),
         detail.review.head_sha.as_deref(),
         stored_path.as_deref(),
     )?;
@@ -580,6 +582,14 @@ pub fn chat_messages(review_id: i64, db: State<Db>) -> AppResult<Vec<ChatMessage
 /// path if it still exists and is on the review's branch, otherwise whatever
 /// checkout holds the branch now (the main checkout included), creating a
 /// worktree only when none does.
+/// The GitHub PR target a routine's virtual PR was made on: its worktree is where the commits live.
+fn source_target(conn: &Connection, target: &Target) -> AppResult<Option<Target>> {
+    target
+        .source_target_id
+        .map(|id| crate::commands::review::get_target(conn, id))
+        .transpose()
+}
+
 fn resolve_chat_worktree(
     repo: &Path,
     target: &Target,
@@ -610,9 +620,10 @@ pub fn chat_clear(review_id: i64, db: State<Db>) -> AppResult<()> {
 /// board terminals) point at the same checkout Claude edits.
 #[tauri::command]
 pub async fn ensure_chat_worktree(review_id: i64, db: State<'_, Db>) -> AppResult<String> {
-    let (detail, stored) = {
+    let (detail, source, stored) = {
         let conn = db.0.lock().unwrap();
         let detail = crate::commands::review::load_detail(&conn, review_id)?;
+        let source = source_target(&conn, &detail.target)?;
         let stored: Option<String> = conn
             .query_row(
                 "SELECT worktree_path FROM chat WHERE review_id = ?1",
@@ -621,7 +632,7 @@ pub async fn ensure_chat_worktree(review_id: i64, db: State<'_, Db>) -> AppResul
             )
             .optional()?
             .flatten();
-        (detail, stored)
+        (detail, source, stored)
     };
 
     let local_path_str = detail.local_path.as_deref().ok_or_else(|| {
@@ -629,7 +640,7 @@ pub async fn ensure_chat_worktree(review_id: i64, db: State<'_, Db>) -> AppResul
     })?;
     let path = resolve_chat_worktree(
         Path::new(local_path_str),
-        &detail.target,
+        source.as_ref().unwrap_or(&detail.target),
         detail.review.head_sha.as_deref(),
         stored.as_deref(),
     )?;
@@ -706,6 +717,31 @@ mod tests {
     use crate::test_support::{argv, envs, strs};
 
     const WORKTREE: &str = "/w/tree";
+
+    #[test]
+    fn a_linked_virtual_pr_chats_in_its_source_pr_worktree() {
+        let conn = crate::db::open_memory();
+        conn.execute(
+            "INSERT INTO repository (local_path, default_branch, added_at) VALUES ('/r', 'main', 'now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO target (repo_id, kind, github_pr_number, title, base_ref, head_ref, created_at)
+             VALUES (1, 'github_pr', 7, 'pr', 'main', 'feat', 'now'),
+                    (1, 'local', NULL, 'fix', 'origin/feat', 'feat', 'now'),
+                    (1, 'local', NULL, 'plain', 'main', 'other', 'now')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE target SET source_target_id = 1 WHERE id = 2", [])
+            .unwrap();
+        let get = |id| crate::commands::review::get_target(&conn, id).unwrap();
+
+        let source = source_target(&conn, &get(2)).unwrap().unwrap();
+        assert_eq!((source.id, source.kind.as_str()), (1, "github_pr"));
+        assert!(source_target(&conn, &get(3)).unwrap().is_none());
+    }
 
     #[test]
     fn first_turn_pins_the_session_and_appends_the_system_prompt() {
