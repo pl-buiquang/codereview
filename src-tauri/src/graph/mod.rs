@@ -1,5 +1,6 @@
 //! Git history for the Graph tab (spec 22); mutations live in `ops` (spec 24). Types here are mirrored in `src/lib/types.ts`.
 
+pub mod blame;
 pub mod branches;
 pub mod commit;
 pub mod log;

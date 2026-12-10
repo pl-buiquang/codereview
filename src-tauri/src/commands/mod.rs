@@ -1,5 +1,6 @@
 pub mod ai_profiles;
 pub mod ai_review;
+pub mod blame;
 pub mod board;
 pub mod chat;
 pub mod cli;

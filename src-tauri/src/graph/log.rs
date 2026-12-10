@@ -127,7 +127,7 @@ fn tracked_remote_refs(checkout: &Path) -> AppResult<Vec<String>> {
     Ok(refs.into_iter().collect())
 }
 
-fn parse_commit(rec: &str) -> AppResult<GraphCommit> {
+pub(super) fn parse_commit(rec: &str) -> AppResult<GraphCommit> {
     let fields: Vec<&str> = rec.splitn(8, '\x1f').collect();
     if fields.len() != 8 {
         return Err(AppError::Git(format!("malformed git log record: {rec:?}")));
