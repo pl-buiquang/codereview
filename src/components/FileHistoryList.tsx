@@ -5,6 +5,7 @@ import { timeAgo } from "../lib/timeAgo";
 import type { OpenCommitFile } from "./BlameGutter";
 import { CommitLinks } from "./CommitLinks";
 import { Icon } from "./icons";
+import { NavButtons } from "./NavButtons";
 
 export function FileHistoryList({
   repo,
@@ -38,6 +39,7 @@ export function FileHistoryList({
   return (
     <div className="file-alt-view">
       <div className="file-alt-header">
+        <NavButtons />
         <span className="file-alt-kind">History</span>
         <span className="file-path" title={path}>
           {path}

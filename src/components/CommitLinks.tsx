@@ -22,10 +22,12 @@ export function CommitLinks({
     e.stopPropagation();
     if (prNumber == null || !owner || !name) return;
     if (e.metaKey || e.ctrlKey) {
-      void api.openUrl(githubPrUrl(owner, name, prNumber));
+      handleDeepLinkAction({ kind: "openPr", owner, name, number: prNumber }).catch((err) =>
+        toast.error(`Could not open #${prNumber}: ${String(err)}`),
+      );
       return;
     }
-    handleDeepLinkAction({ kind: "openPr", owner, name, number: prNumber }).catch((err) =>
+    api.openUrl(githubPrUrl(owner, name, prNumber)).catch((err) =>
       toast.error(`Could not open #${prNumber}: ${String(err)}`),
     );
   };
@@ -35,7 +37,7 @@ export function CommitLinks({
         <button
           type="button"
           className="commit-link commit-pr-link"
-          title={`Open the review of #${prNumber} (⌘-click: on GitHub)`}
+          title={`Open #${prNumber} on GitHub (⌘-click: open as a review)`}
           onClick={openPr}
         >
           #{prNumber}

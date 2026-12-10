@@ -1,15 +1,27 @@
+import { useSyncExternalStore } from "react";
 import { useUIStore, type HomeSection } from "../store";
+
+export type AltPanePos =
+  | { kind: "history"; path: string; sha?: string }
+  | { kind: "commit"; sha: string; path: string; summary?: string };
 
 /** A position inside a review tab: how far its diff is scrolled and which file pane is open. */
 export interface ViewPos {
   scrollTop: number;
   filePane: { path: string; line?: number; scrollTop?: number } | null;
+  altPane?: AltPanePos | null;
 }
 
-/** What a mounted review view lends to the history so jumps inside it can be undone. */
-export interface ReviewNav {
-  capture(): ViewPos;
-  restore(pos: ViewPos): void;
+/** What a mounted view lends to the history so jumps inside it can be undone. */
+export interface ViewNav<P> {
+  capture(): P;
+  restore(pos: P): void;
+}
+
+export type ReviewNav = ViewNav<ViewPos>;
+
+export interface RepoViewPos {
+  fileView: { kind: "history" | "file"; sha: string; path: string; summary?: string } | null;
 }
 
 /** Where the user is: enough to put them back via the UI store. `repoId` is the
@@ -20,7 +32,7 @@ interface Location {
   homeSection: HomeSection;
   homeRepoId: number | null;
   repoId?: number;
-  pos?: ViewPos;
+  pos?: unknown;
 }
 
 const MAX_ENTRIES = 100;
@@ -32,31 +44,54 @@ let applying = false;
 type NavState = ReturnType<typeof useUIStore.getState>;
 
 const REVIEW_PREFIX = "review-";
-const views = new Map<number, ReviewNav>();
-/** Positions to apply once a review that Back reopened has mounted its view. */
-const pendingPos = new Map<number, ViewPos>();
+const views = new Map<string, ViewNav<unknown>>();
+/** Positions to apply once a view that Back reopened has mounted. */
+const pendingPos = new Map<string, unknown>();
 
-const reviewIdOf = (tabId: string) =>
-  tabId.startsWith(REVIEW_PREFIX) ? Number(tabId.slice(REVIEW_PREFIX.length)) : null;
+const listeners = new Set<() => void>();
+let version = 0;
+function changed() {
+  version++;
+  for (const l of listeners) l();
+}
+
+const reviewKey = (reviewId: number) => `${REVIEW_PREFIX}${reviewId}`;
+const repoKey = (repoId: number) => `repo-${repoId}`;
+
+function viewKeyOf(loc: Pick<Location, "activeTabId" | "homeRepoId">): string | null {
+  if (loc.activeTabId.startsWith(REVIEW_PREFIX)) return loc.activeTabId;
+  if (loc.activeTabId === "home" && loc.homeRepoId != null) return repoKey(loc.homeRepoId);
+  return null;
+}
+
+function registerView<P>(key: string, nav: ViewNav<P>): () => void {
+  const entry = nav as ViewNav<unknown>;
+  views.set(key, entry);
+  if (pendingPos.has(key)) {
+    const pending = pendingPos.get(key);
+    pendingPos.delete(key);
+    entry.restore(pending);
+  }
+  return () => {
+    if (views.get(key) === entry) views.delete(key);
+  };
+}
 
 /** A mounted review view registers here; returns the unregister function. */
 export function registerReviewNav(reviewId: number, nav: ReviewNav): () => void {
-  views.set(reviewId, nav);
-  const pending = pendingPos.get(reviewId);
-  if (pending) {
-    pendingPos.delete(reviewId);
-    nav.restore(pending);
-  }
-  return () => {
-    if (views.get(reviewId) === nav) views.delete(reviewId);
-  };
+  return registerView(reviewKey(reviewId), nav);
+}
+
+/** A mounted repository graph registers here; returns the unregister function. */
+export function registerRepoNav(repoId: number, nav: ViewNav<RepoViewPos>): () => void {
+  return registerView(repoKey(repoId), nav);
 }
 
 /** `withPos` adds the live view position; only reliable for the visible tab. */
 function locationOf(s: NavState, withPos = false): Location {
   const tab = s.tabs.find((t) => t.id === s.activeTabId);
-  const reviewId = reviewIdOf(s.activeTabId);
-  const view = withPos && reviewId != null ? views.get(reviewId) : undefined;
+  const key = viewKeyOf(s);
+  const view = withPos && key != null ? views.get(key) : undefined;
   return {
     activeTabId: s.activeTabId,
     homeSection: s.homeSection,
@@ -75,6 +110,7 @@ export function recordJump() {
   back.push(locationOf(useUIStore.getState(), true));
   if (back.length > MAX_ENTRIES) back.shift();
   forward = [];
+  changed();
 }
 
 const sameLocation = (a: Location, b: Location) =>
@@ -89,7 +125,16 @@ export function startNavHistory(): () => void {
     back.push(before);
     if (back.length > MAX_ENTRIES) back.shift();
     forward = [];
+    changed();
   });
+}
+
+function applyPos(loc: Location) {
+  const key = viewKeyOf(loc);
+  if (!loc.pos || key == null) return;
+  const view = views.get(key);
+  if (view) view.restore(loc.pos);
+  else pendingPos.set(key, loc.pos);
 }
 
 function restore(loc: Location) {
@@ -102,11 +147,7 @@ function restore(loc: Location) {
       const reviewId = Number(loc.activeTabId.slice(REVIEW_PREFIX.length));
       if (store.tabs.some((t) => t.id === loc.activeTabId)) store.setActiveTab(loc.activeTabId);
       else store.openReview(reviewId, loc.repoId);
-      if (loc.pos) {
-        const view = views.get(reviewId);
-        if (view) view.restore(loc.pos);
-        else pendingPos.set(reviewId, loc.pos);
-      }
+      applyPos(loc);
     } else {
       useUIStore.setState((s) => ({
         activeTabId: "home",
@@ -117,6 +158,7 @@ function restore(loc: Location) {
             ? s.openRepoIds
             : [...s.openRepoIds, loc.homeRepoId],
       }));
+      applyPos(loc);
     }
   } finally {
     applying = false;
@@ -128,10 +170,23 @@ function step(from: Location[], to: Location[]) {
   if (!target) return;
   to.push(locationOf(useUIStore.getState(), true));
   restore(target);
+  changed();
 }
 
 export const goBack = () => step(back, forward);
 export const goForward = () => step(forward, back);
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useNavAvailability(): { canBack: boolean; canForward: boolean } {
+  useSyncExternalStore(subscribe, () => version);
+  return { canBack: back.length > 0, canForward: forward.length > 0 };
+}
 
 export function __resetNavHistory() {
   back = [];
@@ -139,4 +194,5 @@ export function __resetNavHistory() {
   applying = false;
   views.clear();
   pendingPos.clear();
+  changed();
 }

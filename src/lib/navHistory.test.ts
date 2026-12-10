@@ -1,12 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import type { RepoViewPos } from "./navHistory";
 import { useUIStore } from "../store";
 import {
   __resetNavHistory,
   goBack,
   goForward,
   recordJump,
+  registerRepoNav,
   registerReviewNav,
   startNavHistory,
+  useNavAvailability,
   type ViewPos,
 } from "./navHistory";
 
@@ -157,5 +161,45 @@ describe("navHistory", () => {
     s().setHomeSection("inbox");
     goBack();
     expect(s().activeTabId).toBe("settings");
+  });
+
+  it("steps through file views inside a repository graph", () => {
+    s().openRepo(3);
+    let pos: RepoViewPos = { fileView: null };
+    const unregister = registerRepoNav(3, { capture: () => pos, restore: (p) => (pos = p) });
+    const v1 = { kind: "file" as const, sha: "a", path: "f.ts" };
+    const v2 = { kind: "file" as const, sha: "b", path: "f.ts" };
+    recordJump();
+    pos = { fileView: v1 };
+    recordJump();
+    pos = { fileView: v2 };
+    goBack();
+    expect(pos.fileView).toEqual(v1);
+    goBack();
+    expect(pos.fileView).toBeNull();
+    goForward();
+    expect(pos.fileView).toEqual(v1);
+    unregister();
+  });
+
+  it("restores a review's alt pane", () => {
+    s().openReview(5);
+    let pos: ViewPos = { scrollTop: 0, filePane: null, altPane: null };
+    registerReviewNav(5, { capture: () => pos, restore: (p) => (pos = p) });
+    recordJump();
+    pos = { ...pos, altPane: { kind: "commit", sha: "c", path: "x.ts" } };
+    recordJump();
+    pos = { ...pos, altPane: { kind: "history", path: "x.ts" } };
+    goBack();
+    expect(pos.altPane).toEqual({ kind: "commit", sha: "c", path: "x.ts" });
+  });
+
+  it("reports whether back and forward are available", () => {
+    const { result } = renderHook(() => useNavAvailability());
+    expect(result.current).toEqual({ canBack: false, canForward: false });
+    act(() => s().setHomeSection("inbox"));
+    expect(result.current).toEqual({ canBack: true, canForward: false });
+    act(() => goBack());
+    expect(result.current).toEqual({ canBack: false, canForward: true });
   });
 });

@@ -12,6 +12,7 @@ import { BlameButton } from "./BlameButton";
 import { useBlameGutter, type OpenCommitFile } from "./BlameGutter";
 import { CommitLinks } from "./CommitLinks";
 import { Icon } from "./icons";
+import { NavButtons } from "./NavButtons";
 
 export function CommitFileView({
   repo,
@@ -22,6 +23,7 @@ export function CommitFileView({
   active = true,
   onToggleBlame,
   onOpenCommit,
+  onOpenHistory,
   onClose,
 }: {
   repo: BlameRepo;
@@ -32,6 +34,7 @@ export function CommitFileView({
   active?: boolean;
   onToggleBlame: () => void;
   onOpenCommit: OpenCommitFile;
+  onOpenHistory: (sha: string, path: string) => void;
   onClose: () => void;
 }) {
   const raster = isRasterImagePath(path);
@@ -71,6 +74,7 @@ export function CommitFileView({
   return (
     <div className="file-alt-view">
       <div className="file-alt-header">
+        <NavButtons />
         <span className="file-path" title={path}>
           {path}
         </span>
@@ -81,6 +85,14 @@ export function CommitFileView({
           </span>
         )}
         <CommitLinks repo={repo} sha={sha} prNumber={null} />
+        <button
+          type="button"
+          className="btn btn-sm"
+          title="Commits that changed this file, up to this one"
+          onClick={() => onOpenHistory(sha, path)}
+        >
+          File history
+        </button>
         <BlameButton active={blame} onToggle={onToggleBlame} />
         <button type="button" className="btn-icon" title="Close (Esc)" aria-label="Close file" onClick={onClose}>
           <Icon name="x" />

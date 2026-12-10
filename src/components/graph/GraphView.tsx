@@ -17,6 +17,7 @@ import { CommitReviewMenu } from "./CommitReviewMenu";
 import { DiffPreview, type DiffPreviewTarget } from "./DiffPreview";
 import { useDiffViewMode, type BlameRepo } from "../../lib/blame";
 import type { OpenCommitFile } from "../BlameGutter";
+import { recordJump, registerRepoNav } from "../../lib/navHistory";
 import { CommitFileView } from "../CommitFileView";
 import { FileHistoryList } from "../FileHistoryList";
 import { RepoSidebar } from "./RepoSidebar";
@@ -81,16 +82,36 @@ export function GraphView({ repo }: { repo: Repository }) {
     [repo.id, repo.remote_owner, repo.remote_name],
   );
   const { enableBlame } = viewMode;
+  const fileViewRef = useRef(fileView);
+  fileViewRef.current = fileView;
+  useEffect(
+    () =>
+      registerRepoNav(repo.id, {
+        capture: () => ({ fileView: fileViewRef.current }),
+        restore: (pos) => setFileView(pos.fileView),
+      }),
+    [repo.id],
+  );
   const openCommitFile = useCallback<OpenCommitFile>(
     ({ sha, path, summary }) => {
+      recordJump();
       setFileView({ kind: "file", sha, path, summary });
       enableBlame();
     },
     [enableBlame],
   );
-  const openFileAt = useCallback((sha: string, path: string) => setFileView({ kind: "file", sha, path }), []);
-  const openHistoryAt = useCallback((sha: string, path: string) => setFileView({ kind: "history", sha, path }), []);
-  const closeFileView = useCallback(() => setFileView(null), []);
+  const openFileAt = useCallback((sha: string, path: string) => {
+    recordJump();
+    setFileView({ kind: "file", sha, path });
+  }, []);
+  const openHistoryAt = useCallback((sha: string, path: string) => {
+    recordJump();
+    setFileView({ kind: "history", sha, path });
+  }, []);
+  const closeFileView = useCallback(() => {
+    recordJump();
+    setFileView(null);
+  }, []);
   useEffect(() => setFileView(null), [selected, previewIndex, stashPreview, ctx]);
   const [search, setSearch] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
@@ -750,10 +771,10 @@ export function GraphView({ repo }: { repo: Repository }) {
         </div>
         <div className="resize-handle" onMouseDown={startResize("left")} />
         <div className="gv-pane gv-center">
-          <div className="gv-graph" style={previewOpen ? { display: "none" } : undefined}>
+          <div className="gv-graph" style={previewOpen || fileView ? { display: "none" } : undefined}>
             {centerBody}
           </div>
-          {previewTarget && fileView && (
+          {fileView && (
             <div className="diff-preview">
               {fileView.kind === "history" ? (
                 <FileHistoryList
@@ -775,6 +796,7 @@ export function GraphView({ repo }: { repo: Repository }) {
                   active={visible}
                   onToggleBlame={viewMode.toggleBlame}
                   onOpenCommit={openCommitFile}
+                  onOpenHistory={openHistoryAt}
                   onClose={closeFileView}
                 />
               )}

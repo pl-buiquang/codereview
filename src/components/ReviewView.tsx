@@ -46,7 +46,7 @@ import {
 } from "../lib/diff";
 import { useSyntaxReady } from "../lib/highlight";
 import { useDefinitionLinks, type DefinitionLookup } from "../lib/useDefinitionLinks";
-import { recordJump, registerReviewNav } from "../lib/navHistory";
+import { recordJump, registerReviewNav, type AltPanePos } from "../lib/navHistory";
 import { DefinitionPopover } from "./DefinitionPopover";
 import { filterDiffMatches, wrapIndex, type DiffMatch } from "../lib/diffSearch";
 import { categorize, compileCategoryRules, type FileCategory } from "../lib/fileCategory";
@@ -152,7 +152,7 @@ import type {
 
 type SaveState = "idle" | "saving" | "saved";
 
-type AltPane = { kind: "history"; path: string } | { kind: "commit"; sha: string; path: string; summary?: string };
+type AltPane = AltPanePos;
 
 const NO_CLONE = "Blame and history need a local clone of this repository";
 const NO_BLAME_REPO: BlameRepo = { repoId: -1, owner: null, name: null };
@@ -270,17 +270,22 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   );
   const openCommitFile = useCallback<OpenCommitFile>(
     ({ sha, path, summary }) => {
+      recordJump();
       setFilePanePath(null);
       setAltPane({ kind: "commit", sha, path, summary });
       enableBlame();
     },
     [enableBlame],
   );
-  const openHistory = useCallback((path: string) => {
+  const openHistory = useCallback((path: string, sha?: string) => {
+    recordJump();
     setFilePanePath(null);
-    setAltPane({ kind: "history", path });
+    setAltPane({ kind: "history", path, sha });
   }, []);
-  const closeAltPane = useCallback(() => setAltPane(null), []);
+  const closeAltPane = useCallback(() => {
+    recordJump();
+    setAltPane(null);
+  }, []);
   // Local targets (and PRs with a clone) follow the branch via the repo watcher.
   useRepoWatch(detailQuery.data?.local_path != null ? detailQuery.data.target.repo_id : null);
 
@@ -802,22 +807,24 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
 
   // Back/Forward (Cmd+←/→) also undo/redo definition jumps: lend the history this view's
   // scroll position and file pane, and record the origin right before each jump.
-  const navState = useRef({ filePanePath, filePaneFocus });
-  navState.current = { filePanePath, filePaneFocus };
+  const navState = useRef({ filePanePath, filePaneFocus, altPane });
+  navState.current = { filePanePath, filePaneFocus, altPane };
   useEffect(
     () =>
       registerReviewNav(reviewId, {
         capture: () => {
-          const { filePanePath: path, filePaneFocus: focus } = navState.current;
+          const { filePanePath: path, filePaneFocus: focus, altPane: alt } = navState.current;
           return {
             scrollTop: diffAreaRef.current?.scrollTop ?? 0,
             filePane: path
               ? { path, line: focus?.line, scrollTop: filePaneBodyRef.current?.scrollTop }
               : null,
+            altPane: alt,
           };
         },
         restore: (pos) => {
           openFilePane(pos.filePane?.path ?? null, pos.filePane?.line);
+          if (pos.altPane) setAltPane(pos.altPane);
           const paneTop = pos.filePane?.scrollTop;
           if (paneTop != null) {
             // the pane loads its file asynchronously: wait until it is tall enough
@@ -1193,6 +1200,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           blameRepo={hasClone ? blameRepo : null}
           onToggleBlame={toggleBlame}
           onOpenCommit={openCommitFile}
+          onOpenHistory={openHistory}
           onDraftToChat={draftToChat}
           onClose={() => setFilePanePath(null)}
           onSaving={() => setSaveState("saving")}
@@ -1213,7 +1221,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
             {altPane.kind === "history" ? (
               <FileHistoryList
                 repo={blameRepo}
-                sha={detail.review.head_sha}
+                sha={altPane.sha ?? detail.review.head_sha}
                 path={altPane.path}
                 active={isActiveTab}
                 onOpenVersion={openCommitFile}
@@ -1230,6 +1238,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
                 active={isActiveTab}
                 onToggleBlame={toggleBlame}
                 onOpenCommit={openCommitFile}
+                onOpenHistory={(sha, path) => openHistory(path, sha)}
                 onClose={closeAltPane}
               />
             )}

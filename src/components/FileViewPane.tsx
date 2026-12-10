@@ -32,6 +32,7 @@ import { actionFor } from "../lib/shortcuts";
 import { isEditableTarget } from "../lib/keyboard";
 import { BlameButton } from "./BlameButton";
 import { useBlameGutter, type OpenCommitFile } from "./BlameGutter";
+import { NavButtons } from "./NavButtons";
 
 const NO_BLAME_REPO: BlameRepo = { repoId: -1, owner: null, name: null };
 
@@ -65,6 +66,7 @@ export function FileViewPane({
   blameRepo,
   onToggleBlame,
   onOpenCommit,
+  onOpenHistory,
   onClose,
   onSaving,
   onSaved,
@@ -92,6 +94,7 @@ export function FileViewPane({
   blameRepo: BlameRepo | null;
   onToggleBlame: () => void;
   onOpenCommit: OpenCommitFile;
+  onOpenHistory: (path: string) => void;
   onClose: () => void;
   onSaving: () => void;
   onSaved: () => void;
@@ -335,12 +338,22 @@ export function FileViewPane({
       <div className="quick-view-backdrop" onClick={onClose} />
       <aside className="file-view-pane">
         <div className="file-view-pane-header">
+          {blameOn && <NavButtons />}
           <span className="file-path">{filePath}</span>
           {!readOnly && (
             <span className="muted file-view-hint">
               Click a line to comment · folds into the review summary
             </span>
           )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={!blameRepo}
+            title={blameRepo ? "Commits that changed this file" : "File history needs a local clone of this repository"}
+            onClick={() => onOpenHistory(filePath)}
+          >
+            File history
+          </button>
           <BlameButton
             active={blameOn}
             disabledReason={blameRepo ? null : "Blame needs a local clone of this repository"}
