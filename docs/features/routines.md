@@ -95,7 +95,10 @@ stack instructions.
 **Address PR comments** (a PR's **Routines…** menu) works through the PR's unresolved review threads in its
 worktree, the same checkout the review chat uses, even if it is dirty or ahead of origin. It fixes what is clear
 with local commits on the PR branch and never pushes. It drafts one reply per thread in the PR's latest draft
-review, ready for *Publish draft replies*. Top-level comments and review bodies are only listed. When it ends, the
+review, ready for *Publish draft replies*. It also takes the AI findings of that review (`ai:review`,
+`ai:codex`, `ai:coverage`): it acts on the critical and high ones, replying with a `local`-tagged comment and
+resolving the finding when it committed a fix. Medium and low findings, top-level comments and review bodies are
+only listed. When it ends, the
 app opens a local review of `origin/<branch>...<branch>`, the commits not pushed yet, with the run's summary
 (*Actions taken*, *Needs attention*) as its body.
 
