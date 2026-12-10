@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, pickJsonFile } from "../lib/api";
 import { toast } from "../lib/toast";
@@ -36,6 +36,33 @@ const VERDICT_LABELS: Record<string, string> = {
   none: "No verdict",
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ONE_MONTH_MS = 30 * DAY_MS;
+
+type AgeKey = "week" | "month" | "older1m" | "older3m";
+const AGE_ORDER: AgeKey[] = ["week", "month", "older1m", "older3m"];
+const AGE_LABELS: Record<AgeKey, string> = {
+  week: "Last 7 days",
+  month: "7–30 days ago",
+  older1m: "1–3 months ago",
+  older3m: "Older than 3 months",
+};
+
+function ageMs(r: ReviewSummary, now: number) {
+  return now - Date.parse(r.review.updated_at);
+}
+function ageOf(r: ReviewSummary, now: number): AgeKey {
+  const age = ageMs(r, now);
+  if (age < 7 * DAY_MS) return "week";
+  if (age < ONE_MONTH_MS) return "month";
+  if (age < 90 * DAY_MS) return "older1m";
+  return "older3m";
+}
+
+function plural(n: number) {
+  return `${n} review${n === 1 ? "" : "s"}`;
+}
+
 function statusOf(r: ReviewSummary) {
   return r.review.status;
 }
@@ -71,29 +98,67 @@ export function ReviewsView() {
     onError: (e) => toast.error(`Could not delete review:\n${String(e)}`),
   });
 
-  const cleanUp = useMutation({
-    mutationFn: async (): Promise<number | null> => {
-      const ids = await api.findClosedPrReviews();
-      if (ids.length === 0) return 0;
+  const batchDelete = useMutation({
+    mutationFn: async ({
+      find,
+      message,
+      none,
+    }: {
+      find: () => number[] | Promise<number[]>;
+      message: (count: number) => string;
+      none: string;
+    }): Promise<{ deleted: number; asked: number; none: string } | null> => {
+      const ids = await find();
+      if (ids.length === 0) return { deleted: 0, asked: 0, none };
       const ok = await confirmDialog({
         title: "Clean up reviews",
-        message: `Delete ${ids.length} review${ids.length === 1 ? "" : "s"} of merged or closed PRs, including drafts?`,
+        message: message(ids.length),
         confirmLabel: "Delete",
         danger: true,
       });
       if (!ok) return null;
-      return api.deleteReviews(ids);
+      return { deleted: await api.deleteReviews(ids), asked: ids.length, none };
     },
-    onSuccess: (deleted) => {
-      if (deleted == null) return;
+    onSuccess: (res) => {
+      if (res == null) return;
+      const { deleted, asked, none } = res;
       if (deleted > 0) {
         queryClient.invalidateQueries({ queryKey: ["reviews"] });
         queryClient.invalidateQueries({ queryKey: ["target-reviews"] });
       }
-      toast.info(deleted === 0 ? "No reviews of merged or closed PRs" : `Deleted ${deleted} review${deleted === 1 ? "" : "s"}`);
+      if (asked === 0) {
+        toast.info(none);
+        return;
+      }
+      const skipped = asked - deleted;
+      toast.info(`Deleted ${plural(deleted)}${skipped > 0 ? ` (${skipped} skipped)` : ""}`);
     },
     onError: (e) => toast.error(`Clean up failed:\n${String(e)}`),
   });
+
+  const cleanUpClosedPrs = () =>
+    batchDelete.mutate({
+      find: () => api.findClosedPrReviews(),
+      message: (n) => `Delete ${plural(n)} of merged or closed PRs, including drafts?`,
+      none: "No reviews of merged or closed PRs",
+    });
+
+  const cleanUpOldLocal = () => {
+    const now = Date.now();
+    batchDelete.mutate({
+      find: () =>
+        (reviewsQuery.data ?? [])
+          .filter(
+            (r) =>
+              r.target.kind === "local" &&
+              r.review.status !== "published_pending" &&
+              ageMs(r, now) >= ONE_MONTH_MS,
+          )
+          .map((r) => r.review.id),
+      message: (n) => `Delete ${plural(n)} of local branches not modified for over a month, including drafts?`,
+      none: "No local reviews older than 1 month",
+    });
+  };
 
   const importReview = useMutation({
     mutationFn: async () => {
@@ -115,10 +180,22 @@ export function ReviewsView() {
   const [originFilter, setOriginFilter] = useState<string | null>(null);
   const [repoFilter, setRepoFilter] = useState<string | null>(null);
   const [verdictFilter, setVerdictFilter] = useState<string | null>(null);
+  const [ageFilter, setAgeFilter] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [anchor, setAnchor] = useState<number | null>(null);
 
   const all = reviewsQuery.data ?? [];
+  const now = useMemo(() => Date.now(), [all]);
 
-  const { statusEntries, originEntries, repoEntries, verdictEntries } = useMemo(() => {
+  useEffect(() => {
+    const ids = new Set(all.map((r) => r.review.id));
+    setSelected((prev) => {
+      const next = new Set([...prev].filter((id) => ids.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [all]);
+
+  const { statusEntries, originEntries, repoEntries, verdictEntries, ageEntries } = useMemo(() => {
     const tally = (get: (r: ReviewSummary) => string, labels?: Record<string, string>) => {
       const m = new Map<string, number>();
       for (const r of all) {
@@ -133,8 +210,16 @@ export function ReviewsView() {
       originEntries: tally(originOf, ORIGIN_LABELS),
       repoEntries: tally(repoOf),
       verdictEntries: tally(verdictOf, VERDICT_LABELS),
+      ageEntries: (() => {
+        const m = new Map<AgeKey, number>();
+        for (const r of all) {
+          const k = ageOf(r, now);
+          m.set(k, (m.get(k) ?? 0) + 1);
+        }
+        return AGE_ORDER.filter((k) => m.has(k)).map((k): [string, number] => [k, m.get(k)!]);
+      })(),
     };
-  }, [all]);
+  }, [all, now]);
 
   const filtered = useMemo(() => {
     const rows = all.filter((r) => {
@@ -142,6 +227,7 @@ export function ReviewsView() {
       if (originFilter && originOf(r) !== originFilter) return false;
       if (repoFilter && repoOf(r) !== repoFilter) return false;
       if (verdictFilter && verdictOf(r) !== verdictFilter) return false;
+      if (ageFilter && ageOf(r, now) !== ageFilter) return false;
       return true;
     });
     const sorted = [...rows];
@@ -159,7 +245,49 @@ export function ReviewsView() {
       }
     });
     return sorted;
-  }, [all, statusFilter, originFilter, repoFilter, verdictFilter, sort]);
+  }, [all, now, statusFilter, originFilter, repoFilter, verdictFilter, ageFilter, sort]);
+
+  const visibleSelected = filtered.filter((r) => selected.has(r.review.id)).map((r) => r.review.id);
+  const allVisibleSelected = filtered.length > 0 && visibleSelected.length === filtered.length;
+
+  const toggleRow = (index: number, shift: boolean) => {
+    const id = filtered[index].review.id;
+    const anchorIndex = anchor == null ? -1 : filtered.findIndex((r) => r.review.id === anchor);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (shift && anchorIndex >= 0) {
+        const [from, to] = anchorIndex < index ? [anchorIndex, index] : [index, anchorIndex];
+        const on = prev.has(anchor!);
+        for (const r of filtered.slice(from, to + 1)) {
+          if (on) next.add(r.review.id);
+          else next.delete(r.review.id);
+        }
+      } else if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    if (!shift || anchorIndex < 0) setAnchor(id);
+  };
+
+  const toggleAllVisible = () => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const r of filtered) {
+        if (allVisibleSelected) next.delete(r.review.id);
+        else next.add(r.review.id);
+      }
+      return next;
+    });
+  };
+
+  const deleteSelected = () => {
+    const ids = visibleSelected;
+    batchDelete.mutate({
+      find: () => ids,
+      message: (n) => `Delete ${n === 1 ? "the selected review" : `the ${n} selected reviews`} and all their comments?`,
+      none: "Nothing selected",
+    });
+  };
 
   return (
     <section className="cr-main">
@@ -175,15 +303,11 @@ export function ReviewsView() {
           </p>
         </div>
         <div className="cr-spacer" />
-        <button
-          className="btn btn-sm"
-          title="Delete reviews of merged or closed PRs"
-          disabled={cleanUp.isPending}
-          onClick={() => cleanUp.mutate()}
-        >
-          <Icon name="archive" size={14} />
-          {cleanUp.isPending ? "Checking…" : "Clean up"}
-        </button>
+        <CleanUpButton
+          busy={batchDelete.isPending}
+          onClosedPrs={cleanUpClosedPrs}
+          onOldLocal={cleanUpOldLocal}
+        />
         <button
           className="btn btn-sm"
           title="Import a review from a JSON file"
@@ -229,9 +353,38 @@ export function ReviewsView() {
             onSelect={setVerdictFilter}
             renderLabel={(k) => <span className="lbl">{VERDICT_LABELS[k] ?? k}</span>}
           />
+          <FilterList
+            title="Last modified"
+            entries={ageEntries}
+            selected={ageFilter}
+            onSelect={setAgeFilter}
+            renderLabel={(k) => <span className="lbl">{AGE_LABELS[k as AgeKey] ?? k}</span>}
+          />
         </FilterRail>
 
         <div className="cr-list">
+          {filtered.length > 0 && (
+            <div className="rev-selbar">
+              <label className="rev-selbar-all">
+                <SelectAllBox
+                  checked={allVisibleSelected}
+                  indeterminate={visibleSelected.length > 0 && !allVisibleSelected}
+                  onToggle={toggleAllVisible}
+                />
+                {visibleSelected.length > 0 ? `${visibleSelected.length} selected` : "Select all"}
+              </label>
+              {visibleSelected.length > 0 && (
+                <>
+                  <button className="btn btn-sm btn-danger" disabled={batchDelete.isPending} onClick={deleteSelected}>
+                    <Icon name="trash" size={13} /> Delete selected ({visibleSelected.length})
+                  </button>
+                  <button className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {reviewsQuery.isLoading && <p className="muted">Loading…</p>}
           {reviewsQuery.isError && <p className="error">Could not load reviews: {String(reviewsQuery.error)}</p>}
           {!reviewsQuery.isLoading && all.length === 0 && (
@@ -240,10 +393,12 @@ export function ReviewsView() {
           {!reviewsQuery.isLoading && all.length > 0 && filtered.length === 0 && (
             <p className="muted">No reviews match the current filters.</p>
           )}
-          {filtered.map((r) => (
+          {filtered.map((r, i) => (
             <ReviewRow
               key={r.review.id}
               summary={r}
+              selected={selected.has(r.review.id)}
+              onToggleSelect={(shift) => toggleRow(i, shift)}
               prUrl={prUrlFor(r)}
               onOpen={() => openReview(r.review.id)}
               onDelete={async () => {
@@ -265,13 +420,97 @@ export function ReviewsView() {
   );
 }
 
+function CleanUpButton({
+  busy,
+  onClosedPrs,
+  onOldLocal,
+}: {
+  busy: boolean;
+  onClosedPrs: () => void;
+  onOldLocal: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  return (
+    <div ref={ref} className="btn-split">
+      <button className="btn btn-sm" title="Delete reviews of merged or closed PRs" disabled={busy} onClick={onClosedPrs}>
+        <Icon name="archive" size={14} />
+        {busy ? "Checking…" : "Clean up"}
+      </button>
+      <button
+        className="btn btn-sm"
+        disabled={busy}
+        title="More clean up options"
+        aria-label="More clean up options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Icon name="chev" size={11} />
+      </button>
+      {open && (
+        <div className="btn-split-menu card" role="menu">
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onClosedPrs();
+            }}
+          >
+            Merged or closed PRs
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onOldLocal();
+            }}
+          >
+            Local reviews older than 1 month
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SelectAllBox({
+  checked,
+  indeterminate,
+  onToggle,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  onToggle: () => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return <input ref={ref} type="checkbox" aria-label="Select all visible reviews" checked={checked} onChange={onToggle} />;
+}
+
 function ReviewRow({
   summary,
+  selected,
+  onToggleSelect,
   prUrl,
   onOpen,
   onDelete,
 }: {
   summary: ReviewSummary;
+  selected: boolean;
+  onToggleSelect: (shift: boolean) => void;
   prUrl: string | null;
   onOpen: () => void;
   onDelete: () => void;
@@ -279,7 +518,18 @@ function ReviewRow({
   const { review, target, repo_label, comment_count } = summary;
   const kindLabel = target.kind === "github_pr" ? `PR #${target.github_pr_number}` : "local";
   return (
-    <div className="card rev-row" onClick={onOpen}>
+    <div className={`card rev-row${selected ? " selected" : ""}`} onClick={onOpen}>
+      <input
+        type="checkbox"
+        className="rev-check"
+        aria-label={`Select review ${target.title}`}
+        checked={selected}
+        readOnly
+        onClick={(e) => {
+          e.stopPropagation();
+          onToggleSelect(e.shiftKey);
+        }}
+      />
       <div className="rev-main">
         <span className="rev-title">{target.title}</span>
         <div className="rev-meta">

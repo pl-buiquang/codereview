@@ -4342,6 +4342,29 @@ tr.search-current {
   flex: 1;
   min-width: 0;
 }
+.rev-row.selected {
+  border-color: var(--accent);
+}
+.rev-check {
+  margin: 0;
+  cursor: pointer;
+}
+.rev-selbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 14px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.rev-selbar-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-right: 6px;
+  cursor: pointer;
+}
 .rev-title {
   font-family: var(--font-ui);
   font-weight: 600;
