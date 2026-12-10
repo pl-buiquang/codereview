@@ -33,7 +33,7 @@ Implemented for 0.1.2:
   scans full fetched Git history with redacted Gitleaks output. Scanner failures
   fail the workflow; they are not treated as clean results.
 - Only the GTK3 advisories and the lockfile-only `chrono` advisory below are
-  temporarily excepted. CI refuses to use these exceptions after 2026-12-09
+  temporarily excepted. CI refuses to use these exceptions after 2027-03-09
   until they are reviewed explicitly.
 - Dependabot checks npm, Cargo, and Actions weekly. Coupled React and Vitest
   packages are grouped. Updates still require review and passing CI.
@@ -131,13 +131,16 @@ outbound requests are blocked, and legitimate workflows pass smoke tests.
 
 ## P2: replace the Linux GTK3 advisory exceptions
 
-Status: open. Review deadline: **2026-12-09**.
+Status: open. Review deadline: **2027-03-09**.
 
 | Advisory | Dependency path | Remaining issue |
 | --- | --- | --- |
 | RUSTSEC-2024-0429 | Tauri -> gtk 0.18 -> glib 0.18.5 | `VariantStrIter` unsoundness; fixed upstream in glib 0.20 |
 | RUSTSEC-2024-0370 | Tauri -> gtk -> gtk3-macros -> proc-macro-error 1.0.4 | Unmaintained macro dependency |
 | RUSTSEC-2026-0370/0371/0372 | tauri-plugin-opener and tauri-plugin-single-instance -> zbus 5.19 -> zvariant, zbus_names, zvariant_derive | Unmaintained (published 2026-10-16), no patched version; Linux D-Bus only |
+
+Reviewed 2026-12-10: no compatible update. `glib` and `gtk` stay on 0.18 under the
+current Tauri 2 stack (Tauri 3 is still an alpha), and `zbus` has no newer release.
 
 These are Linux/BSD GTK3 dependencies and are outside the macOS dependency path.
 The latest compatible Tauri stack still requires GTK3's older crate family.
@@ -152,7 +155,7 @@ advisories must fail CI rather than being folded into these exceptions.
 
 ## P2: lockfile-only `chrono` (RUSTSEC-2026-0543)
 
-Status: open. Review deadline: **2026-12-09**.
+Status: open. Review deadline: **2027-03-09**.
 
 `chrono` is flagged unmaintained, with no patched version. The app replaced it
 with `jiff` (`src-tauri/src/clock.rs`), and `cargo tree -i chrono --target all
@@ -160,6 +163,9 @@ with `jiff` (`src-tauri/src/clock.rs`), and `cargo tree -i chrono --target all
 `Cargo.lock` only as an optional dependency of `serde_with`, reached through
 `tauri-utils`, and `cargo audit` reads the lockfile. Remove the exception once
 `chrono` drops out of `Cargo.lock`.
+
+Reviewed 2026-12-10: `cargo tree -i chrono --target all --all-features` still finds
+no path, and it is still in `Cargo.lock`.
 
 ## Resolved: yanked `zip` (2026-11-25)
 

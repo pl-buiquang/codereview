@@ -1,5 +1,5 @@
 [advisories]
-# Tauri's Linux GTK3 stack; review by 2026-12-09. See specs/security.md.
+# Tauri's Linux GTK3 stack; review by 2027-03-09. See specs/security.md.
 ignore = [
     "RUSTSEC-2024-0429", # glib 0.18.5: VariantStrIter unsoundness
     "RUSTSEC-2024-0370", # proc-macro-error 1.0.4: unmaintained
@@ -7,6 +7,6 @@ ignore = [
     "RUSTSEC-2026-0371", # zbus_names: unmaintained, no patched version; same path
     "RUSTSEC-2026-0372", # zvariant_derive: unmaintained, no patched version; same path
     # chrono: unmaintained. Not compiled: lockfile-only optional dep of serde_with <- tauri-utils.
-    # The app uses jiff. Review by 2026-12-09. See specs/security.md.
+    # The app uses jiff. Review by 2027-03-09. See specs/security.md.
     "RUSTSEC-2026-0543",
 ]
