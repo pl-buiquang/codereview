@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { parseDiff } from "react-diff-view";
 import { api } from "../lib/api";
 import { reviewDiffQuery } from "../lib/reviewQueries";
+import { scrollIntoViewSettled } from "../lib/scroll";
 import { countChanges, fileDisplayPath } from "../lib/diff";
 import {
   FILE_CATEGORIES,
@@ -66,6 +67,12 @@ interface DisplayItem {
   replies: ReplyEntry[];
 }
 
+export interface CommentJump {
+  path: string;
+  attr: "data-comment-id" | "data-thread-id";
+  id: string;
+}
+
 export function FileJumpList({
   reviewId,
   scrollRootRef,
@@ -81,6 +88,7 @@ export function FileJumpList({
   commentFilter,
   onCommentFilterChange,
   prContext,
+  onJumpToComment,
 }: {
   reviewId: number;
   scrollRootRef: RefObject<HTMLElement | null>;
@@ -99,6 +107,7 @@ export function FileJumpList({
   onCommentFilterChange: (filter: CommentFilter) => void;
   /** GitHub PR coordinates for the Context tab; null hides that tab (local reviews). */
   prContext?: { owner: string; name: string; number: number } | null;
+  onJumpToComment: (jump: CommentJump) => void;
 }) {
   const detailQuery = useQuery({
     queryKey: ["review", reviewId],
@@ -243,9 +252,8 @@ export function FileJumpList({
       lockedRef.current = false;
     }, 700);
     setActiveIndex(index);
-    scrollRootRef.current
-      ?.querySelector(`#file-${index}`)
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const el = scrollRootRef.current?.querySelector<HTMLElement>(`#file-${index}`);
+    if (el) scrollIntoViewSettled(el, "start");
   };
 
   // Publish the live nav state so ReviewView's keyboard handler can drive
@@ -356,21 +364,12 @@ export function FileJumpList({
     return displayItems.filter((item) => matchesCommentFilter(item, commentFilter));
   }, [displayItems, commentFilter]);
 
-  const scrollToItem = (item: DisplayItem) => {
-    const root = scrollRootRef.current;
-    if (!root) return;
-    const attr = item.scrollAttr === "comment-id" ? "data-comment-id" : "data-thread-id";
-    const el = root.querySelector<HTMLElement>(`[${attr}="${item.scrollId}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("kb-flash");
-      setTimeout(() => el.classList.remove("kb-flash"), 900);
-    } else {
-      // Comment is inside a collapsed (viewed) file — scroll to its file header
-      const fileIdx = rows.findIndex((r) => r.path === item.filePath);
-      if (fileIdx >= 0) jumpTo(fileIdx);
-    }
-  };
+  const scrollToItem = (item: DisplayItem) =>
+    onJumpToComment({
+      path: item.filePath,
+      attr: item.scrollAttr === "comment-id" ? "data-comment-id" : "data-thread-id",
+      id: item.scrollId,
+    });
 
   const renderThread = (item: DisplayItem) => {
     const loc = item.isFileLevel

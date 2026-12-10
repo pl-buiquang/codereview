@@ -50,7 +50,7 @@ import { recordJump, registerReviewNav, type AltPanePos } from "../lib/navHistor
 import { DefinitionPopover } from "./DefinitionPopover";
 import { filterDiffMatches, wrapIndex, type DiffMatch } from "../lib/diffSearch";
 import { categorize, compileCategoryRules, type FileCategory } from "../lib/fileCategory";
-import { FileJumpList } from "./FileJumpList";
+import { FileJumpList, type CommentJump } from "./FileJumpList";
 import { FileJumpPicker, type FileEntry } from "./FileJumpPicker";
 import {
   FocusDigest,
@@ -124,6 +124,7 @@ import {
   type CommentFilter,
 } from "../lib/commentFilter";
 import { anchorPin, isCommentOutdated } from "../lib/staleness";
+import { scrollIntoViewSettled } from "../lib/scroll";
 import { summaryLine } from "../lib/text";
 import { prContextKey, useActiveRoutineRuns } from "../lib/routines";
 import { RoutineLaunchModal } from "./routines/RoutineLaunchModal";
@@ -162,14 +163,14 @@ const EXPAND_CHUNK = 20;
 
 /** Scroll an element to the middle of its scroller and flash it briefly. */
 function scrollToAndFlash(el: HTMLElement) {
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  scrollIntoViewSettled(el);
   el.classList.add("kb-flash");
   setTimeout(() => el.classList.remove("kb-flash"), 900);
 }
 
 /** Scroll a diff row to the middle of its scroller and flash its cells (go-to-definition). */
 export function flashRow(row: HTMLElement) {
-  row.scrollIntoView({ behavior: "smooth", block: "center" });
+  scrollIntoViewSettled(row);
   row.classList.add("def-flash");
   setTimeout(() => row.classList.remove("def-flash"), 1500);
 }
@@ -458,7 +459,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     if (!root) return;
     const els = [
       ...root.querySelectorAll<HTMLElement>(
-        ".line-widget, .github-thread, .file-comments, .orphan-comments",
+        ".line-widget, .github-thread, .file-comments, .orphan-comments, .removed-file-group",
       ),
     ].filter(
       (el) =>
@@ -562,9 +563,8 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     // Deferred a frame: revealing a focus-hidden file re-renders it into the
     // DOM, which hasn't happened yet when onReveal/onJump fire together.
     requestAnimationFrame(() => {
-      diffAreaRef.current
-        ?.querySelector(`#file-${fileIndex}`)
-        ?.scrollIntoView({ block: "start" });
+      const el = diffAreaRef.current?.querySelector<HTMLElement>(`#file-${fileIndex}`);
+      if (el) scrollIntoViewSettled(el, "start");
     });
   }, []);
 
@@ -805,6 +805,52 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     raf = requestAnimationFrame(find);
     return () => cancelAnimationFrame(raf);
   }, [lineJump, isActiveTab, files, anchorsOf, viewedSig, typeFilter, categoryRules, focusModel, reveal, jumpToFile]);
+
+  const [commentJump, setCommentJump] = useState<CommentJump | null>(null);
+  useEffect(() => {
+    if (!commentJump || !isActiveTab) return;
+    const { path, attr, id } = commentJump;
+    const fi = files.findIndex((f) => fileDisplayPath(f) === path);
+    if (fi >= 0) {
+      if ((detailQuery.data?.viewed_files ?? []).includes(path)) {
+        expandForSearch.mutate(path);
+        return;
+      }
+      if (typeFilter !== "all" && categorize(path, categoryRules) !== typeFilter) {
+        setTypeFilter("all");
+        return;
+      }
+      const ff = focusModel?.[fi];
+      if (ff?.fullyHidden) {
+        const ids = [...ff.hunks, ...(ff.whole ? [ff.whole] : [])].flatMap((h) =>
+          h.hidden && h.entry ? [h.entry.hunk_id] : [],
+        );
+        if (ids.length > 0) {
+          reveal(ids);
+          return;
+        }
+      }
+    }
+    let frames = 0;
+    let raf = 0;
+    const find = () => {
+      const el = diffAreaRef.current?.querySelector<HTMLElement>(`[${attr}="${CSS.escape(id)}"]`);
+      if (el) {
+        scrollToAndFlash(el);
+        setCommentJump(null);
+        return;
+      }
+      if (++frames > 60) {
+        if (fi >= 0) jumpToFile(fi);
+        toast.error("That comment isn't shown in the diff");
+        setCommentJump(null);
+        return;
+      }
+      raf = requestAnimationFrame(find);
+    };
+    raf = requestAnimationFrame(find);
+    return () => cancelAnimationFrame(raf);
+  }, [commentJump, isActiveTab, files, viewedSig, typeFilter, categoryRules, focusModel, reveal, jumpToFile]);
 
   // Back/Forward (Cmd+←/→) also undo/redo definition jumps: lend the history this view's
   // scroll position and file pane, and record the origin right before each jump.
@@ -1048,6 +1094,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           commentFilter={commentFilter}
           onCommentFilterChange={setCommentFilter}
           prContext={target?.kind === "github_pr" && owner && name && prNumber != null ? { owner, name, number: prNumber } : null}
+          onJumpToComment={setCommentJump}
         />
         {!sidebarCollapsed && <div className="resize-handle" onMouseDown={startResize("left")} />}
         <div className="diff-area" ref={diffAreaRef}>
@@ -2461,6 +2508,112 @@ function ReviewHeader({
   );
 }
 
+function prThreadCtxOf(detail: ReviewDetail): PrThreadCtx | null {
+  return detail.remote_owner && detail.remote_name && detail.target.github_pr_number != null
+    ? { owner: detail.remote_owner, name: detail.remote_name, number: detail.target.github_pr_number }
+    : null;
+}
+
+function draftRepliesByRootOf(comments: Comment[]): Map<number, Comment[]> {
+  const map = new Map<number, Comment[]>();
+  for (const c of comments) {
+    if (c.github_thread_root_id == null) continue;
+    const arr = map.get(c.github_thread_root_id) ?? [];
+    arr.push(c);
+    map.set(c.github_thread_root_id, arr);
+  }
+  return map;
+}
+
+const RemovedFileComments = memo(function RemovedFileComments({
+  files,
+  detail,
+  threads,
+  commentFilter,
+  readOnly,
+  onSaving,
+  onSaved,
+  onCommentsChanged,
+  onDraftToChat,
+}: {
+  files: FileData[];
+  detail: ReviewDetail;
+  threads: PrThread[];
+  commentFilter: CommentFilter;
+  readOnly: boolean;
+  onSaving: () => void;
+  onSaved: () => void;
+  onCommentsChanged: () => void;
+  onDraftToChat?: (text: string) => void;
+}) {
+  const groups = useMemo(() => {
+    const inDiff = new Set(files.map(fileDisplayPath));
+    const byPath = new Map<string, { local: CommentThread[]; github: PrThread[] }>();
+    const groupOf = (path: string) => {
+      let g = byPath.get(path);
+      if (!g) {
+        g = { local: [], github: [] };
+        byPath.set(path, g);
+      }
+      return g;
+    };
+    const local = detail.comments.filter(
+      (c) => !inDiff.has(c.file_path) && c.origin !== "file_view" && !isDraftReply(c),
+    );
+    for (const t of groupThreads(local)) {
+      if (matchesCommentFilter(localCommentItem(t.root), commentFilter)) groupOf(t.root.file_path).local.push(t);
+    }
+    for (const t of threads) {
+      if (t.path && !inDiff.has(t.path) && t.comments.length > 0) groupOf(t.path).github.push(t);
+    }
+    return [...byPath.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [files, detail.comments, threads, commentFilter]);
+  const threadCtx = prThreadCtxOf(detail);
+  const draftRepliesByRoot = useMemo(() => draftRepliesByRootOf(detail.comments), [detail.comments]);
+
+  if (groups.length === 0) return null;
+  return (
+    <div className="diff-file removed-file-comments">
+      <div className="diff-file-header">
+        <span className="file-path-group">
+          <span className="file-path">Comments on files no longer in the diff</span>
+        </span>
+      </div>
+      {groups.map(([path, g]) => (
+        <div key={path} className="removed-file-group">
+          <p className="removed-file-path" title={path}>{path}</p>
+          {g.local.map((t) => (
+            <ThreadItem
+              key={t.root.id}
+              thread={t}
+              headSha={detail.review.head_sha}
+              baseSha={detail.review.base_sha}
+              readOnly={readOnly}
+              canReply={false}
+              onThreadToChat={onDraftToChat}
+              onSaving={onSaving}
+              onSaved={onSaved}
+              onCommentsChanged={onCommentsChanged}
+            />
+          ))}
+          {g.github.map((t) => (
+            <GithubThread
+              key={t.id}
+              thread={t}
+              ctx={threadCtx}
+              reviewId={detail.review.id}
+              draftReplies={draftRepliesByRoot.get(t.comments[0]?.databaseId ?? -1)}
+              readOnly={readOnly}
+              onCommentsChanged={onCommentsChanged}
+              onSendToChat={onDraftToChat}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+});
+
 const ReviewDiff = memo(function ReviewDiff({
   files,
   visibleFileIdx,
@@ -2550,6 +2703,17 @@ const ReviewDiff = memo(function ReviewDiff({
           />
         );
       })}
+      <RemovedFileComments
+        files={files}
+        detail={detail}
+        threads={threads}
+        commentFilter={commentFilter}
+        readOnly={readOnly}
+        onSaving={onSaving}
+        onSaved={onSaved}
+        onCommentsChanged={onCommentsChanged}
+        onDraftToChat={onDraftToChat}
+      />
     </div>
   );
 });
@@ -2615,27 +2779,11 @@ const FileReview = memo(function FileReview({
   const queryClient = useQueryClient();
   const reviewId = detail.review.id;
   const path = fileDisplayPath(file);
-  const threadCtx: PrThreadCtx | null =
-    detail.remote_owner && detail.remote_name && detail.target.github_pr_number != null
-      ? {
-          owner: detail.remote_owner,
-          name: detail.remote_name,
-          number: detail.target.github_pr_number,
-        }
-      : null;
+  const threadCtx = prThreadCtxOf(detail);
 
   // Local draft replies to GitHub threads, keyed by the target thread's root
   // databaseId. Rendered alongside the ephemeral GitHub thread they target.
-  const draftRepliesByRoot = useMemo(() => {
-    const map = new Map<number, Comment[]>();
-    for (const c of detail.comments) {
-      if (c.github_thread_root_id == null) continue;
-      const arr = map.get(c.github_thread_root_id) ?? [];
-      arr.push(c);
-      map.set(c.github_thread_root_id, arr);
-    }
-    return map;
-  }, [detail.comments]);
+  const draftRepliesByRoot = useMemo(() => draftRepliesByRootOf(detail.comments), [detail.comments]);
 
   const isDeleted = file.type === "delete";
   const isRaster = isRasterImagePath(path);
@@ -3714,7 +3862,7 @@ export function ThreadItem({
 
   if (isResolved && !expanded) {
     return (
-      <button className="resolved-bar" onClick={() => setExpanded(true)}>
+      <button className="resolved-bar" data-comment-id={root.id} onClick={() => setExpanded(true)}>
         <span className="resolved-bar-text">
           ✓ Resolved — {summaryLine(root.body)}
         </span>
