@@ -28,6 +28,7 @@ export type IconName =
   | "comment"
   | "eye"
   | "branch"
+  | "commit"
   | "file"
   | "file-add"
   | "file-del"
@@ -140,6 +141,12 @@ const STROKE: Record<Exclude<IconName, "dot" | "kebab">, ReactNode> = {
     <>
       <path d="M1.8 8S4 4.2 8 4.2 14.2 8 14.2 8 12 11.8 8 11.8 1.8 8 1.8 8Z" />
       <circle cx="8" cy="8" r="1.8" />
+    </>
+  ),
+  commit: (
+    <>
+      <circle cx="8" cy="8" r="2.4" />
+      <path d="M1.5 8h4.1M10.4 8h4.1" />
     </>
   ),
   branch: (

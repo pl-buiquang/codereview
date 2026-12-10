@@ -3,6 +3,8 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type { LogLevel } from "./log";
 import type { CommentTag } from "./commentTag";
 import type {
+  BlameResult,
+  FileHistoryEntry,
   ReactionContent,
   ReactionGroup,
   StackRebasePreview,
@@ -558,6 +560,12 @@ export const api = {
     invoke<string | null>("commit_avatar", { repoId, email, sha }),
   commitDetail: (repoId: number, sha: string) =>
     invoke<CommitDetail>("commit_detail", { repoId, sha }),
+  fileBlame: (repoId: number, sha: string, path: string) =>
+    invoke<BlameResult>("file_blame", { repoId, sha, path }),
+  fileHistory: (args: { repoId: number; sha: string; path: string; skip: number; limit: number }) =>
+    invoke<FileHistoryEntry[]>("file_history", args),
+  fileAtCommit: (repoId: number, sha: string, path: string) =>
+    invoke<string>("file_at_commit", { repoId, sha, path }),
   commitFileDiff: (args: {
     repoId: number;
     sha: string;

@@ -727,6 +727,33 @@ export interface GraphCommit {
   committer_time: number;
 }
 
+export interface BlameCommit {
+  sha: string;
+  author_name: string;
+  author_email: string;
+  author_time: number;
+  summary: string;
+  path: string;
+  pr_number: number | null;
+}
+
+export interface BlameRun {
+  start_line: number;
+  count: number;
+  sha: string;
+}
+
+export interface BlameResult {
+  commits: BlameCommit[];
+  runs: BlameRun[];
+}
+
+export interface FileHistoryEntry {
+  commit: GraphCommit;
+  path: string;
+  pr_number: number | null;
+}
+
 export interface RefInfo {
   name: string;
   kind: RefKind;

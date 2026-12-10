@@ -43,6 +43,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: "toggleChat", label: "Toggle chat panel", scope: "review", defaults: ["'"] },
   { id: "find", label: "Find in the diff", scope: "review", defaults: ["mod+f"] },
   { id: "toggleHelp", label: "Toggle shortcut help", scope: "review", defaults: ["?"] },
+  { id: "toggleBlame", label: "Toggle blame mode", scope: "review", defaults: ["shift+b"] },
   { id: "stackPrev", label: "Previous PR in the stack", scope: "review", defaults: [] },
   { id: "stackNext", label: "Next PR in the stack", scope: "review", defaults: [] },
 ];
