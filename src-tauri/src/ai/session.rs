@@ -39,4 +39,12 @@ pub struct AgentSession {
     pub summaries: Vec<SessionSummary>,
     /// The transcript-derived name when a summary title replaced it.
     pub original_name: Option<String>,
+    pub cache: Option<SessionCache>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionCache {
+    pub expires_at: i64,
+    pub tokens: i64,
+    pub ttl: String,
 }

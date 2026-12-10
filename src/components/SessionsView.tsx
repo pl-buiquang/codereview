@@ -5,12 +5,12 @@ import { useRefetchOnActivate } from "../lib/useRefetchOnActivate";
 import { toast } from "../lib/toast";
 import { confirmDialog } from "../lib/confirm";
 import { timeAgo } from "../lib/timeAgo";
-import { formatCost, shortModel } from "../lib/usage";
+import { formatCost, formatTokens, shortModel } from "../lib/usage";
 import { isWaiting, useWaitingSessions } from "../lib/sessionCounts";
 import { isFailedRun, unseenRunLines, useActiveRoutineRuns, useUnseenRoutineRuns } from "../lib/routines";
 import { useAiDisabledReason, useSettingsStore } from "../lib/settings";
 import { useUIStore, type SessionsTab } from "../store";
-import type { CardSession, AgentSession, RemoteSession, SessionCost, SessionFocusState } from "../lib/types";
+import type { CardSession, AgentSession, RemoteSession, SessionCache, SessionCost, SessionFocusState } from "../lib/types";
 import { attachCommand, resumeCommand } from "../lib/sessionCommands";
 import { HOST_STATUS_LABEL, hostFilterMatches, isRemote, mergeRemoteSessions, remoteKey, sshAttach, type HostFilter } from "../lib/remoteSessions";
 import { Icon } from "./icons";
@@ -372,6 +372,24 @@ function BackgroundOpenButton({
   );
 }
 
+export function CacheChip({ cache, now = Date.now() }: { cache: SessionCache; now?: number }) {
+  const left = cache.expires_at - now;
+  const tokens = formatTokens(cache.tokens);
+  const title = `Prompt cache (TTL ${cache.ttl}). Next prompt after expiry re-writes ~${tokens} tokens.`;
+  if (left <= 0) {
+    return (
+      <span className="chip bad" title={title}>
+        cold · ↻{tokens}
+      </span>
+    );
+  }
+  return (
+    <span className={`chip${left < 600_000 ? " warn" : ""}`} title={title}>
+      cache {Math.ceil(left / 60_000)}m · {tokens}
+    </span>
+  );
+}
+
 export function costTooltip(c: SessionCost): string {
   const lines = [`main ${formatCost(c.main_usd)} · subagents ${formatCost(c.subagents_usd)} (${c.subagents})`];
   for (const [model, m] of Object.entries(c.by_model)) {
@@ -490,6 +508,7 @@ function SessionRow({
                 {formatCost(cost.total_usd)}
               </span>
             )}
+            {s.live && s.cache && <CacheChip cache={s.cache} />}
             <span className="chip">{timeAgo(s.updated_at)}</span>
           </div>
         </div>

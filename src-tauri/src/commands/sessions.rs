@@ -606,6 +606,7 @@ mod tests {
             focus: FocusState::Ready,
             summaries: Vec::new(),
             original_name: None,
+            cache: None,
         }
     }
 

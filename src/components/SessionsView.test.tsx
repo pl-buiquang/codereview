@@ -25,7 +25,7 @@ vi.mock("../lib/api", () => ({
   },
 }));
 
-import { SessionsView, matchesSessionSearch, resumeCommand, tildePath } from "./SessionsView";
+import { CacheChip, SessionsView, matchesSessionSearch, resumeCommand, tildePath } from "./SessionsView";
 import { sshAttachCommand } from "../lib/remoteSessions";
 import { useUIStore } from "../store";
 import { useSettingsStore } from "../lib/settings";
@@ -425,4 +425,22 @@ describe("helpers", () => {
     expect(screen.queryByTitle("Harness: claude")).not.toBeInTheDocument();
   });
 
+});
+
+describe("CacheChip", () => {
+  const now = 1_796_896_800_000;
+
+  it("counts down a warm cache and warns under 10 minutes", () => {
+    const { rerender } = render(<CacheChip cache={{ expires_at: now + 42 * 60_000, tokens: 180_000, ttl: "1h" }} now={now} />);
+    const chip = screen.getByText("cache 42m · 180k");
+    expect(chip.className).toBe("chip");
+    expect(chip.title).toContain("TTL 1h");
+    rerender(<CacheChip cache={{ expires_at: now + 4 * 60_000 + 1, tokens: 180_000, ttl: "1h" }} now={now} />);
+    expect(screen.getByText("cache 5m · 180k").className).toBe("chip warn");
+  });
+
+  it("shows the re-write cost once cold", () => {
+    render(<CacheChip cache={{ expires_at: now - 1, tokens: 1_200_000, ttl: "5m" }} now={now} />);
+    expect(screen.getByText("cold · ↻1.20M").className).toBe("chip bad");
+  });
 });

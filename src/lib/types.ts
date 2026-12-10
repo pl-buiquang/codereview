@@ -945,6 +945,13 @@ export interface AgentSession {
   focus: SessionFocusState;
   summaries: SessionSummary[]; // newest first; live sessions only carry an app-generated one
   original_name: string | null; // transcript name when a summary title replaced it
+  cache?: SessionCache | null;
+}
+
+export interface SessionCache {
+  expires_at: number;
+  tokens: number;
+  ttl: string;
 }
 
 /** Estimated cost of a whole session, from the SessionEnd hook's frontmatter (cumulative per transcript). */

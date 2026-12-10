@@ -1458,6 +1458,7 @@ fn match_tuis(
         focus: crate::claude_sessions::FocusState::NoTerminal,
         summaries: Vec::new(),
         original_name: None,
+        cache: None,
     };
     let mut out: Vec<AgentSession> = Vec::new();
     for t in tuis.iter().filter(|t| t.session.is_some()) {

@@ -31,7 +31,7 @@ pub mod session;
 pub use claude::ClaudeCode;
 pub use codex::Codex;
 pub use opencode::OpenCode;
-pub use session::AgentSession;
+pub use session::{AgentSession, SessionCache};
 
 /// What a harness can do.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -598,6 +598,7 @@ mod tests {
             focus: crate::claude_sessions::FocusState::NotLive,
             summaries: Vec::new(),
             original_name: None,
+            cache: None,
         }
     }
 

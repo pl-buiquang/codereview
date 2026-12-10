@@ -124,6 +124,7 @@ impl RemoteSession {
             focus: FocusState::NoTerminal,
             summaries: Vec::new(),
             original_name: None,
+            cache: None,
         };
         Self {
             session,

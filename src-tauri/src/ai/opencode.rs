@@ -812,6 +812,7 @@ fn match_tuis(tuis: &[Tui], listed: impl Fn(&str) -> Vec<ListedSession>) -> Vec<
         focus: crate::claude_sessions::FocusState::NoTerminal,
         summaries: Vec::new(),
         original_name: None,
+        cache: None,
     };
     // Pinned TUIs first, so an unpinned one can't take their sessions.
     for t in tuis.iter().filter(|t| t.session.is_some()) {

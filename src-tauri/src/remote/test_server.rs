@@ -134,6 +134,7 @@ impl Harness for Fake {
             focus: crate::claude_sessions::FocusState::Ready,
             summaries: Vec::new(),
             original_name: None,
+            cache: None,
         }]
     }
 }

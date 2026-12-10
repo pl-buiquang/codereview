@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::ai::AgentSession;
+pub use crate::ai::{AgentSession, SessionCache};
 use crate::error::{AppError, AppResult};
 use crate::session_summaries::SessionSummary;
 
@@ -385,20 +385,113 @@ fn continued_in_from_line(line: &str) -> Option<String> {
         .flatten()
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+struct TranscriptTail {
+    continued_in: Option<String>,
+    cache: Option<SessionCache>,
+}
+
 /// The session a transcript was handed over to (`continued-in` marker, written when a session
-/// is moved to the background). It sits near the end, so only the tail is read.
-fn transcript_continued_in(path: &Path) -> Option<String> {
+/// is moved to the background) and its prompt-cache state. Both sit near the end, so only the
+/// tail is read.
+static TAIL_CACHE: Mutex<Option<HashMap<PathBuf, (SystemTime, TranscriptTail)>>> = Mutex::new(None);
+
+fn transcript_tail(path: &Path) -> TranscriptTail {
     use std::io::{Read, Seek, SeekFrom};
     const TAIL: u64 = 64 * 1024;
-    let mut f = fs::File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
-    f.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+    let Ok(mut f) = fs::File::open(path) else {
+        return TranscriptTail::default();
+    };
+    let Ok(meta) = f.metadata() else {
+        return TranscriptTail::default();
+    };
+    let mtime = meta.modified().ok();
+    if let Some(m) = mtime {
+        let guard = TAIL_CACHE.lock().unwrap();
+        if let Some((cached, tail)) = guard.as_ref().and_then(|c| c.get(path)) {
+            if *cached == m {
+                return tail.clone();
+            }
+        }
+    }
     let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok()?;
-    String::from_utf8_lossy(&buf)
-        .lines()
-        .rev()
-        .find_map(continued_in_from_line)
+    if f.seek(SeekFrom::Start(meta.len().saturating_sub(TAIL)))
+        .is_err()
+        || f.read_to_end(&mut buf).is_err()
+    {
+        return TranscriptTail::default();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let tail = TranscriptTail {
+        continued_in: text.lines().rev().find_map(continued_in_from_line),
+        cache: cache_from_lines(text.lines().rev()),
+    };
+    if let Some(m) = mtime {
+        TAIL_CACHE
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashMap::new)
+            .insert(path.to_path_buf(), (m, tail.clone()));
+    }
+    tail
+}
+
+fn cache_from_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Option<SessionCache> {
+    let mut last: Option<(i64, i64)> = None;
+    for line in lines {
+        if !line.contains("\"usage\"") || line.contains("\"isSidechain\":true") {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if v.get("type").and_then(|t| t.as_str()) != Some("assistant") {
+            continue;
+        }
+        let msg = &v["message"];
+        if msg.get("model").and_then(|m| m.as_str()) == Some("<synthetic>") {
+            continue;
+        }
+        let usage = &msg["usage"];
+        let n = |u: &serde_json::Value, k: &str| u.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+        if last.is_none() {
+            let Some(ts) = v
+                .get("timestamp")
+                .and_then(|t| t.as_str())
+                .and_then(crate::clock::parse_rfc3339)
+            else {
+                continue;
+            };
+            let read = n(usage, "cache_read_input_tokens");
+            let written = n(usage, "cache_creation_input_tokens");
+            if read + written == 0 {
+                return None;
+            }
+            last = Some((
+                ts.as_millisecond(),
+                n(usage, "input_tokens") + read + written,
+            ));
+        }
+        let created = &usage["cache_creation"];
+        let ttl = if n(created, "ephemeral_1h_input_tokens") > 0 {
+            "1h"
+        } else if n(created, "ephemeral_5m_input_tokens") > 0 {
+            "5m"
+        } else {
+            continue;
+        };
+        return last.map(|(at, tokens)| session_cache(at, tokens, ttl));
+    }
+    last.map(|(at, tokens)| session_cache(at, tokens, "5m"))
+}
+
+fn session_cache(at: i64, tokens: i64, ttl: &str) -> SessionCache {
+    let ttl_ms = if ttl == "1h" { 3_600_000 } else { 300_000 };
+    SessionCache {
+        expires_at: at + ttl_ms,
+        tokens,
+        ttl: ttl.to_string(),
+    }
 }
 
 pub(crate) fn process_cwd(pid: i64) -> Option<String> {
@@ -495,9 +588,19 @@ pub fn live_sessions_and_hidden(agents: &[AgentEntry]) -> (Vec<AgentSession>, Ha
     let projects = dir.join("projects");
     let mut stale = HashSet::new();
     let mut handoff_views: HashMap<String, AgentView> = HashMap::new();
+    let tails: HashMap<String, TranscriptTail> = files
+        .iter()
+        .map(|f| {
+            let tail = find_transcript(&projects, &f.session_id)
+                .map(|p| transcript_tail(&p))
+                .unwrap_or_default();
+            (f.session_id.clone(), tail)
+        })
+        .collect();
     for f in &files {
-        let Some(next) =
-            find_transcript(&projects, &f.session_id).and_then(|p| transcript_continued_in(&p))
+        let Some(next) = tails
+            .get(&f.session_id)
+            .and_then(|t| t.continued_in.clone())
         else {
             continue;
         };
@@ -559,6 +662,7 @@ pub fn live_sessions_and_hidden(agents: &[AgentEntry]) -> (Vec<AgentSession>, Ha
             let focus = focus_state(kind, tmux_loc.as_ref(), tty.as_deref(), &tmux);
             let (git_branch, repo) = git_info(&f.cwd);
             let agent = by_session.get(f.session_id.as_str());
+            let cache = tails.get(&f.session_id).and_then(|t| t.cache.clone());
             AgentSession {
                 harness: "claude".into(),
                 updated_at: updated_ms(&f),
@@ -583,6 +687,7 @@ pub fn live_sessions_and_hidden(agents: &[AgentEntry]) -> (Vec<AgentSession>, Ha
                 focus,
                 summaries: Vec::new(),
                 original_name: None,
+                cache,
             }
         })
         .collect();
@@ -813,6 +918,7 @@ pub fn history_sessions(
                 focus: FocusState::NotLive,
                 summaries,
                 original_name,
+                cache: None,
             });
         }
     }
@@ -859,6 +965,7 @@ mod tests {
             focus: FocusState::NotLive,
             summaries,
             original_name: None,
+            cache: None,
         };
         let mut sessions = vec![
             session("a", "Old", vec![]),
@@ -992,11 +1099,11 @@ mod tests {
             "\n",
         );
         fs::write(&path, format!("{filler}{tail}")).unwrap();
-        assert_eq!(transcript_continued_in(&path).as_deref(), Some("new"));
+        assert_eq!(transcript_tail(&path).continued_in.as_deref(), Some("new"));
 
         let plain = dir.path().join("plain.jsonl");
         fs::write(&plain, r#"{"type":"user","cwd":"/x"}"#).unwrap();
-        assert_eq!(transcript_continued_in(&plain), None);
+        assert_eq!(transcript_tail(&plain).continued_in, None);
 
         let info = parse_transcript(format!("{filler}{tail}").as_bytes());
         assert_eq!(info.continued_in.as_deref(), Some("new"));
@@ -1093,5 +1200,64 @@ mod tests {
         let only_prompt =
             parse_transcript(r#"{"type":"last-prompt","lastPrompt":"hello\nworld"}"#.as_bytes());
         assert_eq!(only_prompt.name(None).as_deref(), Some("hello world"));
+    }
+
+    fn assistant(ts: &str, read: i64, h1: i64, m5: i64, extra: &str) -> String {
+        format!(
+            r#"{{"type":"assistant"{extra},"timestamp":"{ts}","message":{{"model":"claude-opus-5-5","usage":{{"input_tokens":2,"cache_read_input_tokens":{read},"cache_creation_input_tokens":{},"cache_creation":{{"ephemeral_1h_input_tokens":{h1},"ephemeral_5m_input_tokens":{m5}}}}}}}}}"#,
+            h1 + m5
+        )
+    }
+
+    fn cache_of(lines: &[String]) -> Option<SessionCache> {
+        cache_from_lines(lines.iter().rev().map(String::as_str))
+    }
+
+    const T0_MS: i64 = 1_796_896_800_000;
+
+    #[test]
+    fn cache_keeps_ttl_of_last_write() {
+        let lines = [
+            assistant("2026-12-10T09:00:00Z", 1000, 500, 0, ""),
+            r#"{"type":"user","message":{"content":"next"}}"#.to_string(),
+            assistant("2026-12-10T10:00:00Z", 180_000, 0, 0, ""),
+        ];
+        let cache = cache_of(&lines).unwrap();
+        assert_eq!(cache.ttl, "1h");
+        assert_eq!(cache.tokens, 180_002);
+        assert_eq!(cache.expires_at, T0_MS + 3_600_000);
+    }
+
+    #[test]
+    fn cache_five_minute_write() {
+        let lines = [assistant("2026-12-10T10:00:00Z", 100, 0, 50, "")];
+        let cache = cache_of(&lines).unwrap();
+        assert_eq!(cache.ttl, "5m");
+        assert_eq!(cache.tokens, 152);
+        assert_eq!(cache.expires_at, T0_MS + 300_000);
+    }
+
+    #[test]
+    fn cache_skips_sidechain_and_synthetic() {
+        let lines = [
+            assistant("2026-12-10T10:00:00Z", 100, 10, 0, ""),
+            assistant("2026-12-10T10:30:00Z", 900, 0, 50, r#","isSidechain":true"#),
+            r#"{"type":"assistant","timestamp":"2026-12-10T10:40:00Z","message":{"model":"<synthetic>","usage":{"input_tokens":0}}}"#.to_string(),
+        ];
+        let cache = cache_of(&lines).unwrap();
+        assert_eq!(cache.ttl, "1h");
+        assert_eq!(cache.expires_at, T0_MS + 3_600_000);
+    }
+
+    #[test]
+    fn cache_none_without_cache_tokens() {
+        assert_eq!(
+            cache_of(&[assistant("2026-12-10T10:00:00Z", 0, 0, 0, "")]),
+            None
+        );
+        assert_eq!(
+            cache_of(&[r#"{"type":"user","cwd":"/x"}"#.to_string()]),
+            None
+        );
     }
 }
