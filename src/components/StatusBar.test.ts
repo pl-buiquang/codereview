@@ -13,6 +13,7 @@ const target = (over: Partial<Target>): Target => ({
   head_ref: "feat",
   three_dot: true,
   created_at: "",
+  source_target_id: null,
   ...over,
 });
 

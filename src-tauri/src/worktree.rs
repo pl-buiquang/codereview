@@ -365,6 +365,7 @@ mod tests {
             head_ref: head_ref.into(),
             three_dot: true,
             created_at: "now".into(),
+            source_target_id: None,
         }
     }
 

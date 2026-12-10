@@ -235,6 +235,7 @@ fn target(kind: &str, pr: Option<i64>, head_ref: &str) -> Target {
         head_ref: head_ref.into(),
         three_dot: true,
         created_at: String::new(),
+        source_target_id: None,
     }
 }
 

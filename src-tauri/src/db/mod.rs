@@ -70,6 +70,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0051_comment_publish.sql"),
     include_str!("migrations/0052_inbox_search.sql"),
     include_str!("migrations/0053_review_publication.sql"),
+    include_str!("migrations/0054_routine_fixup.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -956,5 +957,52 @@ mod tests {
             [],
         );
         assert!(err.is_err(), "expected foreign key violation");
+    }
+
+    #[test]
+    fn migration_0054_links_a_virtual_review_and_unlinks_on_source_delete() {
+        let conn = open_memory();
+        conn.execute(
+            "INSERT INTO repository (local_path, default_branch, added_at) VALUES ('/r', 'main', 'now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO target (repo_id, kind, title, base_ref, head_ref, created_at)
+             VALUES (1, 'github_pr', 'pr', 'main', 'feat', 'now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO target (repo_id, kind, title, base_ref, head_ref, created_at, source_target_id)
+             VALUES (1, 'local', 'fix', 'origin/feat', 'feat', 'now', 1)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO review (target_id, body, status, created_at, updated_at, routine_run_id)
+             VALUES (2, '', 'draft', 'now', 'now', 42)",
+            [],
+        )
+        .unwrap();
+
+        conn.execute("DELETE FROM target WHERE id = 1", []).unwrap();
+
+        let source: Option<i64> = conn
+            .query_row(
+                "SELECT source_target_id FROM target WHERE id = 2",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(source, None);
+        let run: Option<i64> = conn
+            .query_row(
+                "SELECT routine_run_id FROM review WHERE target_id = 2",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(run, Some(42));
     }
 }

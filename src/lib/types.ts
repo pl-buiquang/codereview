@@ -208,6 +208,8 @@ export interface Target {
   head_ref: string;
   three_dot: boolean;
   created_at: string;
+  /** The GitHub PR target a routine's virtual PR fixes: its branch, worktree and push target. */
+  source_target_id: number | null;
 }
 
 export interface Review {
@@ -215,7 +217,7 @@ export interface Review {
   target_id: number;
   body: string;
   event: ReviewEvent | null;
-  status: "draft" | "published_pending";
+  status: "draft" | "published_pending" | "published";
   /** The pin: the merge-base (or two-dot base tip) and head this review was written against. */
   base_sha: string | null;
   head_sha: string | null;
@@ -232,6 +234,8 @@ export interface Review {
   pr_details_collapsed: boolean;
   left_panel_width: number;
   right_panel_width: number;
+  /** The routine run that produced this review, for resuming its session. */
+  routine_run_id: number | null;
 }
 
 export interface Comment {

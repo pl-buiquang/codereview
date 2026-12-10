@@ -286,6 +286,7 @@ mod tests {
             head_ref: "feature".into(),
             three_dot: true,
             created_at: "2026-01-01T00:00:00Z".into(),
+            source_target_id: None,
         }
     }
 
@@ -310,6 +311,7 @@ mod tests {
             pr_details_collapsed: false,
             left_panel_width: 248,
             right_panel_width: 360,
+            routine_run_id: None,
         }
     }
 

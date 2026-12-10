@@ -99,6 +99,7 @@ function detail(comments: Comment[] = []): ReviewDetail {
       pr_details_collapsed: false,
       left_panel_width: 248,
       right_panel_width: 360,
+      routine_run_id: null,
     },
     target: {
       id: 1,
@@ -110,6 +111,7 @@ function detail(comments: Comment[] = []): ReviewDetail {
       head_ref: "feature",
       three_dot: true,
       created_at: "now",
+      source_target_id: null,
     },
     local_path: "/repo",
     remote_owner: null,

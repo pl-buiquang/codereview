@@ -47,6 +47,7 @@ pub struct Target {
     pub head_ref: String,
     pub three_dot: bool,
     pub created_at: String,
+    pub source_target_id: Option<i64>,
 }
 
 impl Target {
@@ -62,6 +63,7 @@ impl Target {
             head_ref: row.get("head_ref")?,
             three_dot: row.get::<_, i64>("three_dot")? != 0,
             created_at: row.get("created_at")?,
+            source_target_id: row.get("source_target_id")?,
         })
     }
 }
@@ -91,6 +93,7 @@ pub struct Review {
     pub pr_details_collapsed: bool,
     pub left_panel_width: i64,
     pub right_panel_width: i64,
+    pub routine_run_id: Option<i64>,
 }
 
 impl Review {
@@ -115,6 +118,7 @@ impl Review {
             pr_details_collapsed: row.get::<_, i64>("pr_details_collapsed")? != 0,
             left_panel_width: row.get("left_panel_width")?,
             right_panel_width: row.get("right_panel_width")?,
+            routine_run_id: row.get("routine_run_id")?,
         })
     }
 }

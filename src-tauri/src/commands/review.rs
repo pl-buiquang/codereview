@@ -26,13 +26,13 @@ fn now() -> String {
 
 /// A target with a PR's title and refs read from the mirror; the target's own
 /// columns are the label shown until the mirror has the PR.
-fn get_target(conn: &Connection, id: i64) -> AppResult<Target> {
+pub(crate) fn get_target(conn: &Connection, id: i64) -> AppResult<Target> {
     conn.query_row(
         "SELECT t.id, t.repo_id, t.kind, t.github_pr_number, t.gh_pr_id,
                 COALESCE(p.title, t.title) AS title,
                 COALESCE(p.base_ref, t.base_ref) AS base_ref,
                 COALESCE(p.head_ref, t.head_ref) AS head_ref,
-                t.three_dot, t.created_at
+                t.three_dot, t.created_at, t.source_target_id
          FROM target t LEFT JOIN gh_pr p ON p.node_id = t.gh_pr_id AND t.kind = 'github_pr'
          WHERE t.id = ?1",
         params![id],
@@ -4609,6 +4609,7 @@ mod tests {
                 pr_details_collapsed: false,
                 left_panel_width: 248,
                 right_panel_width: 360,
+                routine_run_id: None,
             },
             target: Target {
                 id: 1,
@@ -4621,6 +4622,7 @@ mod tests {
                 head_ref: "feature".into(),
                 three_dot: true,
                 created_at: "now".into(),
+                source_target_id: None,
             },
             local_path: Some("/repo".into()),
             remote_owner: Some("owner".into()),
