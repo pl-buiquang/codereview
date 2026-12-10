@@ -360,6 +360,37 @@ never use AskUserQuestion; pick sensible defaults. This session ends when you st
 cannot wait for background notifications: run the Codex companion in the foreground, never as \
 a background Bash call. Finish with a summary of at most 5 lines.";
 
+pub const ADDRESS_PR_COMMENTS_KEY: &str = "address_pr_comments";
+
+const ADDRESS_PR_COMMENTS_SYSTEM: &str = include_str!("builtin/address_pr_comments.md");
+
+const ADDRESS_PR_COMMENTS_TOOLS: &[&str] = &[
+    "Read",
+    "Glob",
+    "Grep",
+    "Edit",
+    "Write",
+    "Bash(cr --json threads:*)",
+    "Bash(cr threads:*)",
+    "Bash(cr comment draft-reply:*)",
+    "Bash(cr show:*)",
+    "Bash(gh pr view:*)",
+    "Bash(git status:*)",
+    "Bash(git diff:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git add:*)",
+    "Bash(git commit:*)",
+    "Bash(pnpm:*)",
+    "Bash(npm:*)",
+    "Bash(npx:*)",
+    "Bash(uv:*)",
+    "Bash(cargo:*)",
+    "Bash(make:*)",
+    "Bash(jq:*)",
+    "Bash(ls:*)",
+];
+
 const IMAGE_DIFF_REPORT_SYSTEM: &str = include_str!("builtin/image_diff_report.md");
 
 const IMAGE_DIFF_REPORT_TOOLS: &[&str] = &["Read", "Glob", "Bash(cr:*)", "Bash(ls:*)"];
@@ -482,6 +513,21 @@ pub const DEFAULTS: &[Defaults] = &[
         extra_args: &[],
         timeout_min: 60,
         handler: None,
+    },
+    Defaults {
+        key: ADDRESS_PR_COMMENTS_KEY,
+        name: "Address PR comments",
+        description: "Fix what the PR's unresolved review threads ask for with local commits in its worktree (never pushed), draft a reply per thread in the PR's review, then open a local review of the commits with a summary of what was done and what needs attention. Approve & merge there pushes them.",
+        context_type: "pr",
+        prompt_template: "Address the unresolved review threads of {{repo}}#{{number}} ({{url}}), following the routine instructions.",
+        system_prompt: ADDRESS_PR_COMMENTS_SYSTEM,
+        system_prompt_mode: "append",
+        needs_worktree: true,
+        permission_mode: "acceptEdits",
+        allowed_tools: ADDRESS_PR_COMMENTS_TOOLS,
+        extra_args: &[],
+        timeout_min: 60,
+        handler: Some("address_pr_comments"),
     },
     Defaults {
         key: IMAGE_DIFF_REPORT_KEY,
@@ -611,7 +657,10 @@ pub fn migrate_builtin_keys(conn: &Connection) -> AppResult<()> {
 /// Config tab only edits their profile, model, timeout and enabled flag), so every start brings those
 /// shipped fields back in line with `DEFAULTS`. Run after `seed`.
 pub fn refresh_ai_review_builtins(conn: &Connection) -> AppResult<()> {
-    for d in DEFAULTS.iter().filter(|d| d.handler == Some("ai_review")) {
+    for d in DEFAULTS
+        .iter()
+        .filter(|d| matches!(d.handler, Some("ai_review" | "address_pr_comments")))
+    {
         conn.execute(
             "UPDATE routine SET name = ?2, description = ?3, prompt_template = ?4, system_prompt = ?5,
                     system_prompt_mode = ?6, needs_worktree = ?7, permission_mode = ?8, allowed_tools = ?9,
@@ -1182,11 +1231,11 @@ mod tests {
             "worktree",
             "review_id",
             "stack",
+            "reply_review_id",
         ];
-        for d in DEFAULTS
-            .iter()
-            .filter(|d| d.context_type == "issue" || d.key == BABYSIT_KEY)
-        {
+        for d in DEFAULTS.iter().filter(|d| {
+            d.context_type == "issue" || d.key == BABYSIT_KEY || d.key == ADDRESS_PR_COMMENTS_KEY
+        }) {
             for text in [d.system_prompt, d.prompt_template] {
                 for part in text.split("{{").skip(1) {
                     let name = part.split("}}").next().unwrap();

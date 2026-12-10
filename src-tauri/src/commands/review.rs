@@ -1580,6 +1580,57 @@ pub fn new_review_on_target_live(db: &Db, target_id: i64) -> AppResult<Review> {
     new_review_on_target_impl(&db.0.lock().unwrap(), target_id, &live)
 }
 
+/// The target's most recently updated draft, else a new one at the live head.
+pub fn latest_draft_or_new_review(db: &Db, target_id: i64) -> AppResult<Review> {
+    let draft: Option<i64> =
+        db.0.lock()
+            .unwrap()
+            .query_row(
+                "SELECT id FROM review WHERE target_id = ?1 AND status = 'draft'
+             ORDER BY updated_at DESC, id DESC LIMIT 1",
+                params![target_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+    match draft {
+        Some(id) => get_review_row(&db.0.lock().unwrap(), id),
+        None => new_review_on_target_live(db, target_id),
+    }
+}
+
+/// A new draft on the virtual PR `origin/<head_branch>...<head_branch>` of a GitHub PR target: what
+/// a routine committed locally on the PR branch, linked to the PR target and to the run.
+pub fn create_fixup_review_impl(
+    conn: &Connection,
+    source_target_id: i64,
+    head_branch: &str,
+    run_id: i64,
+    body: &str,
+) -> AppResult<Review> {
+    let source = get_target(conn, source_target_id)?;
+    let repo_path = get_repository(conn, source.repo_id)?
+        .local_path
+        .ok_or_else(|| AppError::Other("the PR's repository has no local clone".into()))?;
+    let base = format!("origin/{head_branch}");
+    git::rev_parse(Path::new(&repo_path), &format!("refs/remotes/{base}")).map_err(|_| {
+        AppError::Other(format!(
+            "`{base}` does not exist: only branches pushed to origin are supported"
+        ))
+    })?;
+    let (target, live) =
+        get_or_create_local_target(conn, source.repo_id, &repo_path, &base, head_branch, true)?;
+    conn.execute(
+        "UPDATE target SET source_target_id = ?1 WHERE id = ?2",
+        params![source_target_id, target.id],
+    )?;
+    let review = new_review_for_target(conn, target.id, &live)?;
+    conn.execute(
+        "UPDATE review SET body = ?1, routine_run_id = ?2, updated_at = ?3 WHERE id = ?4",
+        params![body, run_id, now(), review.id],
+    )?;
+    get_review_row(conn, review.id)
+}
+
 /// `async`: the new review pins at the live head, which for a PR means `gh`.
 #[tauri::command]
 pub async fn new_review_on_target(target_id: i64, db: State<'_, Db>) -> AppResult<Review> {
@@ -5353,6 +5404,76 @@ mod tests {
         )
         .unwrap();
         conn.last_insert_rowid()
+    }
+
+    fn seed_pr_target(conn: &Connection, repo: i64, head: &str) -> i64 {
+        conn.execute(
+            "INSERT INTO target (repo_id, kind, github_pr_number, title, base_ref, head_ref, created_at)
+             VALUES (?1, 'github_pr', 7, 'pr', 'main', ?2, 'now')",
+            params![repo, head],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn fixup_review_links_the_pr_target_and_the_run_and_reuses_its_target() {
+        let (dir, h1, h2) = fixture_repo_two_heads();
+        let p = dir.path();
+        git(p, &["update-ref", "refs/remotes/origin/main", &h1]);
+        let repo_path = p.to_str().unwrap().to_string();
+        let conn = open_memory();
+        let repo = seed_repo_at(&conn, &repo_path);
+        let pr = seed_pr_target(&conn, repo, "main");
+
+        let first = create_fixup_review_impl(&conn, pr, "main", 11, "## Actions taken").unwrap();
+        let second = create_fixup_review_impl(&conn, pr, "main", 12, "again").unwrap();
+
+        assert_ne!(first.id, second.id);
+        assert_eq!(first.target_id, second.target_id);
+        assert_eq!(first.body, "## Actions taken");
+        assert_eq!(first.routine_run_id, Some(11));
+        assert_eq!(first.base_sha.as_deref(), Some(h1.as_str()));
+        assert_eq!(first.head_sha.as_deref(), Some(h2.as_str()));
+        let target = get_target(&conn, first.target_id).unwrap();
+        assert_eq!(target.kind, "local");
+        assert_eq!(target.base_ref, "origin/main");
+        assert_eq!(target.head_ref, "main");
+        assert_eq!(target.source_target_id, Some(pr));
+    }
+
+    #[test]
+    fn fixup_review_refuses_a_branch_missing_on_origin() {
+        let (dir, _, _) = fixture_repo_two_heads();
+        let repo_path = dir.path().to_str().unwrap().to_string();
+        let conn = open_memory();
+        let repo = seed_repo_at(&conn, &repo_path);
+        let pr = seed_pr_target(&conn, repo, "main");
+
+        let err = create_fixup_review_impl(&conn, pr, "main", 1, "").unwrap_err();
+        assert!(err.to_string().contains("origin/main"), "{err}");
+    }
+
+    #[test]
+    fn latest_draft_or_new_review_skips_pending_reviews() {
+        let conn = open_memory();
+        let repo = seed_repo(&conn, None, None);
+        let target = get_or_create_local_target(&conn, repo, "/nope", "main", "feature", true)
+            .unwrap()
+            .0;
+        let draft = new_review_for_target(&conn, target.id, &LiveShas::default()).unwrap();
+        let pending = new_review_for_target(&conn, target.id, &LiveShas::default()).unwrap();
+        conn.execute(
+            "UPDATE review SET status = 'published_pending', updated_at = 'zzz' WHERE id = ?1",
+            params![pending.id],
+        )
+        .unwrap();
+        let db = Db(Mutex::new(conn));
+
+        assert_eq!(
+            latest_draft_or_new_review(&db, target.id).unwrap().id,
+            draft.id
+        );
     }
 
     #[test]

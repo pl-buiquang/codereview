@@ -16,7 +16,7 @@ use super::manager::{get_run, routine_settings, RoutineRun};
 use super::Routine;
 use crate::ai::profiles;
 use crate::commands::focus::{begin_generation, finish_generation, review_local_path};
-use crate::commands::{board::board_list_impl, overview, review::ensure_draft};
+use crate::commands::{board, board::board_list_impl, overview, review, review::ensure_draft};
 use crate::db::{Db, DbPath};
 use crate::error::{AppError, AppResult};
 use crate::image_diff::{report, store};
@@ -97,6 +97,42 @@ fn review_id(ctx: &ContextRef) -> AppResult<i64> {
     ctx.id
         .parse()
         .map_err(|_| AppError::Other("bad review id".into()))
+}
+
+/// The GitHub PR target a `pr` routine runs on, from its card or from a review of the PR.
+fn pr_target_id(db: &Db, ctx: &ContextRef) -> AppResult<i64> {
+    match ctx.kind.as_str() {
+        "pr" => {
+            let (owner, name, number) = board::pr_card_coords(db, &ctx.id)?;
+            Ok(
+                review::create_review_for_pr_impl(db, &owner, &name, number, &ctx.base_paths)?
+                    .target_id,
+            )
+        }
+        "review" => {
+            let detail = review::load_detail(&db.0.lock().unwrap(), review_id(ctx)?)?;
+            if detail.target.kind != "github_pr" {
+                return Err(AppError::Other("this routine runs on a GitHub PR".into()));
+            }
+            Ok(detail.target.id)
+        }
+        other => Err(AppError::Other(format!("not a PR context: `{other}`"))),
+    }
+}
+
+/// The local review of what an address-comments run committed on the PR branch.
+fn open_fixup_review(app: &AppHandle, run: &RoutineRun, summary: &str) -> AppResult<()> {
+    let db = app.state::<Db>();
+    let source_id = pr_target_id(&db, &run.context)?;
+    let conn = db.0.lock().unwrap();
+    let cwd = get_run(&conn, run.id)?.cwd;
+    let source = review::get_target(&conn, source_id)?;
+    let head = cwd
+        .as_deref()
+        .and_then(|p| crate::worktree::current_branch(std::path::Path::new(p)))
+        .unwrap_or(source.head_ref);
+    review::create_fixup_review_impl(&conn, source_id, &head, run.id, summary)?;
+    Ok(())
 }
 
 fn layer(routine: &Routine) -> String {
@@ -341,6 +377,13 @@ pub fn prepare(app: &AppHandle, routine: &Routine, run: &RoutineRun) -> AppResul
             prep.cwd = Some(dir.clone());
             prep.extra_dirs.push(dir);
         }
+        Some("address_pr_comments") => {
+            let db = app.state::<Db>();
+            let target_id = pr_target_id(&db, &run.context)?;
+            let reply = review::latest_draft_or_new_review(&db, target_id)?;
+            prep.vars
+                .push(("reply_review_id".into(), reply.id.to_string()));
+        }
         Some("issue_plan") => {
             // The plan lands in the notes vault, outside the clone the run starts in: grant exactly that tree.
             let s = routine_settings(&app.state::<Db>().0.lock().unwrap());
@@ -441,6 +484,13 @@ pub fn finish(
                     );
                 } else {
                     emit_ai_review(app, id, layer(routine), "failed", Some(failure()), None);
+                }
+            }
+        }
+        Some("address_pr_comments") => {
+            if succeeded && !text.trim().is_empty() {
+                if let Err(e) = open_fixup_review(app, run, text.trim()) {
+                    log::warn!(target: "routines", "run {}: opening the fixup review failed: {e}", run.id);
                 }
             }
         }

@@ -49,6 +49,7 @@ export function useRoutineEvents() {
     register(ROUTINE_RUN_UPDATED_EVENT, () => {
       queryClient.invalidateQueries({ queryKey: ["routine-runs"] });
       queryClient.invalidateQueries({ queryKey: ["routine-options"] });
+      queryClient.invalidateQueries({ queryKey: ["reviews"] });
     });
     register(ROUTINE_RUN_EVENT, ({ run_id }) => {
       queryClient.invalidateQueries({ queryKey: ["routine-run-events", run_id] });

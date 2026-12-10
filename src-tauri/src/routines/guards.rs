@@ -1,12 +1,12 @@
 use rusqlite::{params, Connection};
 
 use super::context::{pr_key, Light};
-use super::{babysit_active, Routine, BABYSIT_KEY};
+use super::{babysit_active, Routine, ADDRESS_PR_COMMENTS_KEY, BABYSIT_KEY};
 use crate::error::{AppError, AppResult};
 
 type Guard = fn(&Connection, &Routine, &Light) -> AppResult<Option<String>>;
 
-const GUARDS: &[Guard] = &[one_babysit_per_stack];
+const GUARDS: &[Guard] = &[one_babysit_per_stack, no_fixups_while_babysat];
 
 pub fn blocked(conn: &Connection, routine: &Routine, light: &Light) -> AppResult<Option<String>> {
     for guard in GUARDS {
@@ -64,6 +64,20 @@ fn one_babysit_per_stack(
             routine.name
         )
     }))
+}
+
+fn no_fixups_while_babysat(
+    conn: &Connection,
+    routine: &Routine,
+    light: &Light,
+) -> AppResult<Option<String>> {
+    if routine.key != ADDRESS_PR_COMMENTS_KEY || !babysit_active(conn, &light.key) {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "Babysit is running on {}. Stop it first: it rebases and pushes the worktree {} commits to.",
+        light.label, routine.name
+    )))
 }
 
 pub fn babysat_sibling(
@@ -127,6 +141,18 @@ mod tests {
 
     fn blocked_on(conn: &Connection, key: &str, number: i64) -> Option<String> {
         blocked(conn, &routine(conn, key), &light(number)).unwrap()
+    }
+
+    #[test]
+    fn address_pr_comments_waits_for_a_babysit_on_the_same_pr() {
+        let conn = open_memory();
+        crate::routines::seed(&conn).unwrap();
+        assert_eq!(blocked_on(&conn, ADDRESS_PR_COMMENTS_KEY, 1), None);
+        run_on(&conn, BABYSIT_KEY, 2, "running");
+        assert_eq!(blocked_on(&conn, ADDRESS_PR_COMMENTS_KEY, 1), None);
+        run_on(&conn, BABYSIT_KEY, 1, "queued");
+        let reason = blocked_on(&conn, ADDRESS_PR_COMMENTS_KEY, 1).unwrap();
+        assert!(reason.contains("owner/repo#1"), "{reason}");
     }
 
     #[test]
