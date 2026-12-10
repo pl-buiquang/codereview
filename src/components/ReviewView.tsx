@@ -83,6 +83,7 @@ import { ShortcutHelp } from "./ShortcutHelp";
 import { Markdown } from "./Markdown";
 import { ChatPanel } from "./ChatPanel";
 import { PublishButton } from "./PublishButton";
+import { FixupReviewActions } from "./FixupReviewActions";
 import { CommitPicker } from "./CommitPicker";
 import { NewCommitsQuickView } from "./NewCommitsQuickView";
 import { UpdateReviewButton } from "./UpdateReviewButton";
@@ -2074,6 +2075,7 @@ function ReviewHeader({
               : `Publish ${draftReplyCount} draft repl${draftReplyCount === 1 ? "y" : "ies"}`}
           </button>
         )}
+        <FixupReviewActions detail={detail} bodyRef={bodyRef} />
         {isPr && isDraft && (
           <PublishButton
             pending={publishReview.isPending}

@@ -156,6 +156,11 @@ pub fn routine_run_list(filter: Option<RunFilter>, db: State<Db>) -> AppResult<V
     manager::list_runs(&db.0.lock().unwrap(), &filter.unwrap_or_default())
 }
 
+#[tauri::command]
+pub fn routine_run_get(run_id: i64, db: State<Db>) -> AppResult<RoutineRun> {
+    manager::get_run(&db.0.lock().unwrap(), run_id)
+}
+
 /// Finished runs the sidebar badge shows until they are seen.
 #[tauri::command]
 pub fn routine_run_unseen(db: State<Db>) -> AppResult<Vec<RoutineRun>> {

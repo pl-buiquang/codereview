@@ -4,13 +4,14 @@ import { api } from "../../lib/api";
 import { toast } from "../../lib/toast";
 import { timeAgo } from "../../lib/timeAgo";
 import { formatDuration, isActiveRun, STATUS_LABEL, useUnseenRoutineRuns } from "../../lib/routines";
-import { useAiDisabledReason, useSettingsStore } from "../../lib/settings";
+import { useAiDisabledReason } from "../../lib/settings";
 import { useUIStore } from "../../store";
 import type { RoutineRun, RoutineRunStatus } from "../../lib/types";
 import { Icon } from "../icons";
 import { resumeCommand } from "../SessionsView";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { RunTranscript } from "./RunTranscript";
+import { useResumeSession } from "../../lib/useResumeSession";
 import { hostName, hostsQuery, readableRemoteError, useHostStates } from "../../lib/hosts";
 
 const ALL_STATUSES = Object.keys(STATUS_LABEL) as RoutineRunStatus[];
@@ -55,15 +56,7 @@ export function RoutinesRunsTab() {
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["routine-runs"] });
   const stop = useMutation({ mutationFn: api.routineRunStop, onSuccess: invalidate, onError: (e) => toast.error(String(e)) });
   const aiOff = useAiDisabledReason();
-  const defaultTerminal = useSettingsStore((s) => s.defaultTerminal);
-  const tmuxTarget = useSettingsStore((s) => s.tmuxTarget);
-  const tmuxSessionName = useSettingsStore((s) => s.tmuxSessionName);
-  const resume = useMutation({
-    mutationFn: (r: { session_id: string; cwd: string; harness: string }) =>
-      api.resumeClaudeSession(r.session_id, r.cwd, null, defaultTerminal, tmuxTarget, tmuxSessionName, r.harness),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["claude-sessions"] }),
-    onError: (e) => toast.error(`Could not resume session:\n${String(e)}`),
-  });
+  const resume = useResumeSession();
   const copyCommand = (command: string) =>
     navigator.clipboard.writeText(command).then(
       () => toast.info("Resume command copied to clipboard"),

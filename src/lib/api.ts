@@ -200,6 +200,7 @@ export const api = {
     invoke<RoutineOption[]>("routine_list_for_context", { context }),
   routineLaunch: (routineId: number, context: RoutineContextRef, note?: string, model?: string) =>
     invoke<RoutineRun>("routine_launch", { routineId, context, note: note || null, model: model || null }),
+  routineRunGet: (runId: number) => invoke<RoutineRun>("routine_run_get", { runId }),
   routineRunList: (filter?: RoutineRunFilter) => invoke<RoutineRun[]>("routine_run_list", { filter: filter ?? null }),
   /** Finished runs that notify until seen: problems of any routine, plus successful AI review runs. */
   routineRunUnseen: () => invoke<RoutineRun[]>("routine_run_unseen"),
@@ -352,6 +353,8 @@ export const api = {
   createReviewForPr: (owner: string, name: string, prNumber: number, basePaths: string[] = []) =>
     invoke<Review>("create_review_for_pr", { owner, name, prNumber, basePaths }),
   publishReview: (reviewId: number) => invoke<Review>("publish_review", { reviewId }),
+  /** Push a routine's virtual PR to its GitHub PR branch, then lock the review. */
+  approveMergeReview: (reviewId: number) => invoke<Review>("approve_merge_review", { reviewId }),
   publishReviewPending: (reviewId: number) =>
     invoke<Review>("publish_review_pending", { reviewId }),
   submitPendingReview: (reviewId: number) =>

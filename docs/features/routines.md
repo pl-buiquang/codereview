@@ -7,7 +7,7 @@ Routines, and routines are edited in Sessions → Config. Plain built-in routine
 
 Sessions → Config splits the list in two. **Routines** are plain: yours, plus Babysit and the issue
 routines, fully editable. **System routines** (focus, explain changes, the two AI review levels, board overview, plan issue, image
-diff report) have a Rust handler that owns their prompt and tools; each shows a short description and
+diff report, address PR comments) have a Rust handler that owns their prompt and tools; each shows a short description and
 only four controls: profile, model, timeout and enabled.
 
 A routine runs on its **profile** (empty: the default profile from Settings → AI) and its own **model**
@@ -89,6 +89,28 @@ for local and remote runs alike.
 
 A Babysit you edited, or one seeded before this change, keeps its old prompt: **Reset** it to get the
 stack instructions.
+
+## Address PR comments
+
+**Address PR comments** (a PR's **Routines…** menu) works through the PR's unresolved review threads in its
+worktree, the same checkout the review chat uses, even if it is dirty or ahead of origin. It fixes what is clear
+with local commits on the PR branch and never pushes. It drafts one reply per thread in the PR's latest draft
+review, ready for *Publish draft replies*. Top-level comments and review bodies are only listed. When it ends, the
+app opens a local review of `origin/<branch>...<branch>`, the commits not pushed yet, with the run's summary
+(*Actions taken*, *Needs attention*) as its body.
+
+That review keeps two links: the PR target (`target.source_target_id`) and the run (`review.routine_run_id`). In
+its header:
+
+- **Resume session** reopens the run's agent session in a terminal.
+- **Original PR review** opens the PR's review, where the draft replies are.
+- The chat works in the PR's worktree, so iterating there adds commits to the same diff.
+- **Approve & merge** replaces Publish: `git push origin <branch>`, never forced. A rejected push shows git's error,
+  and nothing is retried. Once pushed, the review is recorded as a publication and locked. The draft replies are
+  published separately, from the PR review.
+
+It refuses to start while Babysit runs on the same PR, since Babysit rebases and pushes that worktree. Only
+branches pushed to `origin` are supported, so fork PRs are not.
 
 ## Prompt placeholders
 

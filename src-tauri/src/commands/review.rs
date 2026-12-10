@@ -2525,6 +2525,50 @@ fn record_publication(
     Ok(())
 }
 
+/// Record an approved and pushed virtual PR as a publication at `head_sha`, and lock the review.
+fn record_approval(conn: &Connection, detail: &ReviewDetail, head_sha: &str) -> AppResult<()> {
+    let review = &detail.review;
+    let ts = now();
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO review_publication
+            (review_id, github_review_id, event, body, base_sha, head_sha, published_at)
+         VALUES (?1, NULL, 'approve', ?2, ?3, ?4, ?5)",
+        params![review.id, review.body, review.base_sha, head_sha, ts],
+    )?;
+    tx.execute(
+        "UPDATE review SET status = 'published', event = 'approve', published_at = ?1, updated_at = ?1
+         WHERE id = ?2",
+        params![ts, review.id],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Push a routine's virtual PR to its GitHub PR branch (never forced), then lock the review.
+#[tauri::command]
+pub async fn approve_merge_review(review_id: i64, db: State<'_, Db>) -> AppResult<Review> {
+    let branch = {
+        let conn = db.0.lock().unwrap();
+        ensure_draft(&conn, review_id)?;
+        let detail = load_detail(&conn, review_id)?;
+        if detail.target.source_target_id.is_none() {
+            return Err(AppError::Other(
+                "this review is not linked to a GitHub PR to push to".into(),
+            ));
+        }
+        detail.target.head_ref
+    };
+    let path = crate::commands::chat::ensure_chat_worktree(review_id, db.clone()).await?;
+    let path = Path::new(&path);
+    git::run_git(path, &["push", "origin", &branch])?;
+    let head = git::rev_parse(path, "HEAD")?;
+    log::info!(target: "publish", "review {review_id}: pushed {branch} at {head}");
+    let conn = db.0.lock().unwrap();
+    record_approval(&conn, &load_detail(&conn, review_id)?, &head)?;
+    get_review_row(&conn, review_id)
+}
+
 /// published_pending -> draft (clears github_review_id; published_at stays NULL).
 fn mark_discarded(conn: &Connection, review_id: i64) -> AppResult<()> {
     let ts = now();
@@ -5404,6 +5448,38 @@ mod tests {
         )
         .unwrap();
         conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn record_approval_adds_a_publication_and_locks_the_review() {
+        let conn = open_memory();
+        let repo = seed_repo(&conn, None, None);
+        let target = get_or_create_local_target(&conn, repo, "/nope", "origin/feat", "feat", true)
+            .unwrap()
+            .0;
+        let review = new_review_for_target(&conn, target.id, &pin(Some("b1"), Some("h1"))).unwrap();
+        conn.execute(
+            "UPDATE review SET body = 'summary' WHERE id = ?1",
+            params![review.id],
+        )
+        .unwrap();
+
+        record_approval(&conn, &load_detail(&conn, review.id).unwrap(), "h2").unwrap();
+
+        let (event, body, head): (String, String, String) = conn
+            .query_row(
+                "SELECT event, body, head_sha FROM review_publication WHERE review_id = ?1",
+                params![review.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (event.as_str(), body.as_str(), head.as_str()),
+            ("approve", "summary", "h2")
+        );
+        let stored = get_review_row(&conn, review.id).unwrap();
+        assert_eq!(stored.status, "published");
+        assert!(ensure_draft(&conn, review.id).is_err());
     }
 
     fn seed_pr_target(conn: &Connection, repo: i64, head: &str) -> i64 {
