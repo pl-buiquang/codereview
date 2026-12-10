@@ -6,14 +6,37 @@ import type { ReactNode } from "react";
 
 const commitFileDiff = vi.fn();
 const worktreeFileDiff = vi.fn();
+const fileBlame = vi.fn();
 vi.mock("../../lib/api", () => ({
   api: {
     commitFileDiff: (a: unknown) => commitFileDiff(a),
     worktreeFileDiff: (a: unknown) => worktreeFileDiff(a),
+    fileBlame: (...a: unknown[]) => fileBlame(...a),
   },
 }));
 
-import { DiffPreview, type DiffPreviewTarget } from "./DiffPreview";
+import { DiffPreview as RawDiffPreview, type DiffPreviewTarget } from "./DiffPreview";
+import { useDiffViewMode } from "../../lib/blame";
+import type { ComponentProps } from "react";
+
+const onOpenFile = vi.fn();
+const onOpenHistory = vi.fn();
+
+function DiffPreview(
+  props: Omit<ComponentProps<typeof RawDiffPreview>, "mode" | "repo" | "onOpenFile" | "onOpenHistory" | "onOpenCommit">,
+) {
+  const mode = useDiffViewMode("split");
+  return (
+    <RawDiffPreview
+      {...props}
+      mode={mode}
+      repo={{ repoId: 7, owner: "acme", name: "widgets" }}
+      onOpenFile={onOpenFile}
+      onOpenHistory={onOpenHistory}
+      onOpenCommit={vi.fn()}
+    />
+  );
+}
 
 const DIFF = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -67,6 +90,44 @@ describe("DiffPreview", () => {
   beforeEach(() => {
     commitFileDiff.mockReset().mockResolvedValue(DIFF);
     worktreeFileDiff.mockReset().mockResolvedValue(DIFF);
+    fileBlame.mockReset().mockResolvedValue({ commits: [], runs: [] });
+    onOpenFile.mockReset();
+    onOpenHistory.mockReset();
+  });
+
+  it("blame forces unified, blames the commit and its parent, and restores split", async () => {
+    renderPreview(commitTarget);
+    const blame = screen.getByRole("button", { name: "Blame" });
+    await userEvent.click(blame);
+    expect(blame).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Unified" })).toHaveClass("active");
+    await waitFor(() => expect(fileBlame).toHaveBeenCalledWith(7, "abcdef1234567890", "src/new.ts"));
+    expect(fileBlame).toHaveBeenCalledWith(7, "abcdef1234567890^", "src/old.ts");
+    await userEvent.keyboard("{Shift>}B{/Shift}");
+    expect(blame).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Split" })).toHaveClass("active");
+  });
+
+  it("does not blame until asked", async () => {
+    renderPreview(commitTarget);
+    await waitFor(() => expect(commitFileDiff).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector(".diff")).not.toBeNull());
+    expect(fileBlame).not.toHaveBeenCalled();
+  });
+
+  it("disables blame outside commits", () => {
+    renderPreview(wipTarget);
+    expect(screen.getByRole("button", { name: "Blame" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /View file/ })).not.toBeInTheDocument();
+  });
+
+  it("opens the file and its history at the commit", async () => {
+    renderPreview(commitTarget);
+    await userEvent.click(screen.getByRole("button", { name: /View file/ }));
+    expect(onOpenFile).toHaveBeenCalledWith("abcdef1234567890", "src/new.ts");
+    await userEvent.click(screen.getByRole("button", { name: "More file views" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "File history" }));
+    expect(onOpenHistory).toHaveBeenCalledWith("abcdef1234567890", "src/new.ts");
   });
 
   it("fetches a commit file diff and renders it", async () => {

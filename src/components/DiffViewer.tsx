@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Diff, Hunk, parseDiff, type FileData, type ViewType } from "react-diff-view";
+import { Diff, Hunk, parseDiff, type FileData, type RenderGutter, type ViewType } from "react-diff-view";
 import { countChanges, fileDisplayPath, languageForPath, tokenizeFile } from "../lib/diff";
 import { useSyntaxReady } from "../lib/highlight";
 import { useSettingsStore } from "../lib/settings";
@@ -14,9 +14,13 @@ function filePath(file: FileData): string {
 export function DiffViewer({
   diffText,
   viewType,
+  className,
+  renderGutter,
 }: {
   diffText: string;
   viewType: ViewType;
+  className?: string;
+  renderGutter?: RenderGutter;
 }) {
   const files = parseDiff(diffText);
 
@@ -31,13 +35,25 @@ export function DiffViewer({
           key={`${file.oldRevision}-${file.newRevision}-${index}`}
           file={file}
           viewType={viewType}
+          className={className}
+          renderGutter={renderGutter}
         />
       ))}
     </div>
   );
 }
 
-function DiffFile({ file, viewType }: { file: FileData; viewType: ViewType }) {
+function DiffFile({
+  file,
+  viewType,
+  className,
+  renderGutter,
+}: {
+  file: FileData;
+  viewType: ViewType;
+  className?: string;
+  renderGutter?: RenderGutter;
+}) {
   const { add, del } = countChanges(file);
   const [collapsed, setCollapsed] = useState(false);
   const maxLines = useSettingsStore((s) => s.largeDiffMaxLines);
@@ -77,7 +93,14 @@ function DiffFile({ file, viewType }: { file: FileData; viewType: ViewType }) {
           {maxLines.toLocaleString()}).
         </p>
       ) : (
-        <Diff viewType={viewType} diffType={file.type} hunks={file.hunks} tokens={tokens}>
+        <Diff
+          className={className}
+          viewType={viewType}
+          diffType={file.type}
+          hunks={file.hunks}
+          tokens={tokens}
+          renderGutter={renderGutter}
+        >
           {(hunks) => hunks.map((hunk) => <Hunk key={hunk.content} hunk={hunk} />)}
         </Diff>
       )}

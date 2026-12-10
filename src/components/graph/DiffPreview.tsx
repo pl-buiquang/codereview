@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { isEditableTarget } from "../../lib/keyboard";
-import { useSettingsStore, type DiffViewType } from "../../lib/settings";
+import { currentShortcutBindings, type DiffViewType } from "../../lib/settings";
+import { actionFor } from "../../lib/shortcuts";
+import type { BlameRepo } from "../../lib/blame";
 import type { ChangedFile, WipKind } from "../../lib/types";
+import { BlameButton } from "../BlameButton";
+import { useBlameGutter, type OpenCommitFile } from "../BlameGutter";
 import { DiffViewer } from "../DiffViewer";
+import { ViewFileButton } from "../ViewFileButton";
 import { Icon } from "../icons";
 import "./CommitPanel.css";
 
@@ -19,6 +24,13 @@ export type DiffPreviewTarget =
     }
   | { kind: "stash"; repoId: number; worktreePath: string | null; index: number };
 
+export interface DiffPreviewMode {
+  viewType: DiffViewType;
+  setViewType: (v: DiffViewType) => void;
+  blame: boolean;
+  toggleBlame: () => void;
+}
+
 export function DiffPreview({
   target,
   files,
@@ -26,6 +38,11 @@ export function DiffPreview({
   onNavigate,
   onClose,
   keyboard = true,
+  mode,
+  repo,
+  onOpenFile,
+  onOpenHistory,
+  onOpenCommit,
 }: {
   target: DiffPreviewTarget;
   /** Display paths of the list being cycled; only its length and order matter for prev/next. */
@@ -35,9 +52,27 @@ export function DiffPreview({
   onClose: () => void;
   /** Listen for Escape/↑/↓; off while this preview's repo pane is hidden. */
   keyboard?: boolean;
+  mode: DiffPreviewMode;
+  repo: BlameRepo;
+  onOpenFile: (sha: string, path: string) => void;
+  onOpenHistory: (sha: string, path: string) => void;
+  onOpenCommit: OpenCommitFile;
 }) {
-  const defaultViewType = useSettingsStore((s) => s.defaultViewType);
-  const [viewType, setViewType] = useState<DiffViewType>(defaultViewType);
+  const { viewType, setViewType, blame, toggleBlame } = mode;
+  const commit = target.kind === "commit" ? target : null;
+  const blameOn = blame && commit != null;
+  const { renderGutter, error: blameError } = useBlameGutter({
+    enabled: blameOn,
+    repo,
+    headSha: commit?.sha ?? null,
+    headPath: commit && commit.file.status !== "D" ? commit.file.path : null,
+    baseSha: commit ? `${commit.sha}^` : null,
+    basePath:
+      commit && commit.file.status !== "A" && commit.file.deletions !== 0
+        ? (commit.file.old_path ?? commit.file.path)
+        : null,
+    onOpen: onOpenCommit,
+  });
 
   const query = useQuery({
     queryKey:
@@ -84,6 +119,15 @@ export function DiffPreview({
         onClose();
         return;
       }
+      if (
+        target.kind === "commit" &&
+        !isEditableTarget(e.target) &&
+        actionFor(e, "review", currentShortcutBindings()) === "toggleBlame"
+      ) {
+        e.preventDefault();
+        toggleBlame();
+        return;
+      }
       // ↑/↓ cycle files (like ‹ / ›) instead of scrolling the diff.
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isEditableTarget(e.target)) return;
@@ -93,7 +137,7 @@ export function DiffPreview({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, count, keyboard]);
+  }, [onClose, count, keyboard, target.kind, toggleBlame]);
 
   let title: string;
   if (target.kind === "commit") {
@@ -122,6 +166,20 @@ export function DiffPreview({
             Unified
           </button>
         </div>
+        <BlameButton
+          active={blameOn}
+          disabledReason={commit ? null : "Blame works on commits only"}
+          onToggle={toggleBlame}
+        />
+        {commit && (
+          <ViewFileButton
+            className="btn btn-sm"
+            viewDisabled={commit.file.status === "D"}
+            viewTitle={commit.file.status === "D" ? "File was deleted in this commit" : "View the full file at this commit"}
+            onViewFile={() => onOpenFile(commit.sha, commit.file.path)}
+            onHistory={() => onOpenHistory(commit.sha, commit.file.path)}
+          />
+        )}
         <div className="dp-nav">
           <button
             type="button"
@@ -154,7 +212,15 @@ export function DiffPreview({
       <div className="dp-body">
         {query.isLoading && <p className="muted">Loading diff…</p>}
         {query.isError && <p className="error">Diff failed: {String(query.error)}</p>}
-        {query.data != null && <DiffViewer diffText={query.data} viewType={viewType} />}
+        {blameOn && blameError != null && <p className="error">Blame failed: {String(blameError)}</p>}
+        {query.data != null && (
+          <DiffViewer
+            diffText={query.data}
+            viewType={viewType}
+            className={blameOn ? "blame-on" : undefined}
+            renderGutter={renderGutter}
+          />
+        )}
       </div>
     </div>
   );

@@ -15,6 +15,10 @@ import { CommitGraph, WIP_SELECTION, type CommitGraphHandle } from "./CommitGrap
 import { CommitPanel } from "./CommitPanel";
 import { CommitReviewMenu } from "./CommitReviewMenu";
 import { DiffPreview, type DiffPreviewTarget } from "./DiffPreview";
+import { useDiffViewMode, type BlameRepo } from "../../lib/blame";
+import type { OpenCommitFile } from "../BlameGutter";
+import { CommitFileView } from "../CommitFileView";
+import { FileHistoryList } from "../FileHistoryList";
 import { RepoSidebar } from "./RepoSidebar";
 import { BranchActionsMenu, type MenuAnchor } from "./BranchActionsMenu";
 import { CommitActionsMenu } from "./GitRefItems";
@@ -40,6 +44,8 @@ const SCOPE_OPTIONS: { value: GraphScope; label: string }[] = [
 ];
 
 type WipEntry = { path: string; kind: WipKind };
+
+type FileAltView = { kind: "history" | "file"; sha: string; path: string; summary?: string };
 
 const FETCHED_KEYS = ["graph", "refs", "worktrees", "branches", "repo-sync", "prs"];
 
@@ -67,6 +73,25 @@ export function GraphView({ repo }: { repo: Repository }) {
   const [pillMenu, setPillMenu] = useState<{ ref: RefInfo; anchor: MenuAnchor } | null>(null);
   const [commitMenu, setCommitMenu] = useState<{ sha: string; anchor: MenuAnchor } | null>(null);
   const [stashPreview, setStashPreview] = useState<number | null>(null);
+  const defaultViewType = useSettingsStore((s) => s.defaultViewType);
+  const viewMode = useDiffViewMode(defaultViewType);
+  const [fileView, setFileView] = useState<FileAltView | null>(null);
+  const blameRepo = useMemo<BlameRepo>(
+    () => ({ repoId: repo.id, owner: repo.remote_owner, name: repo.remote_name }),
+    [repo.id, repo.remote_owner, repo.remote_name],
+  );
+  const { enableBlame } = viewMode;
+  const openCommitFile = useCallback<OpenCommitFile>(
+    ({ sha, path, summary }) => {
+      setFileView({ kind: "file", sha, path, summary });
+      enableBlame();
+    },
+    [enableBlame],
+  );
+  const openFileAt = useCallback((sha: string, path: string) => setFileView({ kind: "file", sha, path }), []);
+  const openHistoryAt = useCallback((sha: string, path: string) => setFileView({ kind: "history", sha, path }), []);
+  const closeFileView = useCallback(() => setFileView(null), []);
+  useEffect(() => setFileView(null), [selected, previewIndex, stashPreview, ctx]);
   const [search, setSearch] = useState("");
   const [matchIndex, setMatchIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -728,7 +753,34 @@ export function GraphView({ repo }: { repo: Repository }) {
           <div className="gv-graph" style={previewOpen ? { display: "none" } : undefined}>
             {centerBody}
           </div>
-          {previewTarget && (
+          {previewTarget && fileView && (
+            <div className="diff-preview">
+              {fileView.kind === "history" ? (
+                <FileHistoryList
+                  repo={blameRepo}
+                  sha={fileView.sha}
+                  path={fileView.path}
+                  active={visible}
+                  onOpenVersion={openCommitFile}
+                  onClose={closeFileView}
+                />
+              ) : (
+                <CommitFileView
+                  key={`${fileView.sha}:${fileView.path}`}
+                  repo={blameRepo}
+                  sha={fileView.sha}
+                  path={fileView.path}
+                  summary={fileView.summary}
+                  blame={viewMode.blame}
+                  active={visible}
+                  onToggleBlame={viewMode.toggleBlame}
+                  onOpenCommit={openCommitFile}
+                  onClose={closeFileView}
+                />
+              )}
+            </div>
+          )}
+          {previewTarget && !fileView && (
             <DiffPreview
               target={previewTarget}
               files={previewTarget.kind === "stash" ? [`stash@{${previewTarget.index}}`] : previewList}
@@ -736,6 +788,11 @@ export function GraphView({ repo }: { repo: Repository }) {
               onNavigate={setPreviewIndex}
               onClose={closePreview}
               keyboard={visible}
+              mode={viewMode}
+              repo={blameRepo}
+              onOpenFile={openFileAt}
+              onOpenHistory={openHistoryAt}
+              onOpenCommit={openCommitFile}
             />
           )}
         </div>
