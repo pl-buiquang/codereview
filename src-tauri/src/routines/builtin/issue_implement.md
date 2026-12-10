@@ -15,8 +15,8 @@ You are implementing the approved plan for GitHub issue {{url}} ({{title}}) in {
 
 **Self-review.** Run the `mattpocock-skills:code-review` skill with the plan file as the spec (fixed point: the default branch's merge-base), fix every Standards and Spec finding that is real, and re-run the tests. If tests still fail and you cannot fix them, bail (no push, no PR).
 
-**Ship.** Do the steps below. In the PR body add the line `Refs: <absolute plan path>` next to `Closes #{{number}}`.
+**Ship.** Do the steps below. Never put the plan path or any local path in the PR body.
 
-**Close the loop.** Set the plan's `pr: <pr-url>`, bump `updated:` and add a dated entry under `## Comments` (PR opened, local review id).
+**Close the loop.** `cr board meta add <pr-url> --kind file --tag plan --track --label "Plan" --value <absolute plan path>`. Set the plan's `pr: <pr-url>`, bump `updated:` and add a dated entry under `## Comments` (PR opened, local review id).
 
 Finish with at most 5 lines: PR URL, branch, worktree path, tests run, local review id.

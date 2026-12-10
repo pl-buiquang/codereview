@@ -31,7 +31,7 @@ Three built-ins turn an issue into a draft PR, with a plan file you review in be
 |---|---|---|
 | **Plan issue** (`issue_plan`) | issue | Reads the issue and the code (read-only, in the repo's main clone), writes a plan file and links it to the card with the `plan` tag. |
 | *Agent session* (card menu) | issue | Opens Claude in the main clone with the card's notes, files and plan in its system prompt, to refine the plan with you. |
-| **Implement plan** (`issue_implement`) | issue | Needs the plan's `status: ready-for-agent`. Creates the `pbq/issue-<n>` worktree, follows the plan with `tdd`, runs `code-review`, opens a draft PR (`Closes #n`, `Refs: <plan>`), then `/local-review`. |
+| **Implement plan** (`issue_implement`) | issue | Needs the plan's `status: ready-for-agent`. Creates the `pbq/issue-<n>` worktree, follows the plan with `tdd`, runs `code-review`, opens a draft PR (`Closes #n`, plan linked on the PR card), then `/local-review`. |
 | **Draft PR (small issue)** (`address-small-issue`) | issue | The one-shot version for small issues: no plan, a scope guard instead. |
 
 ### The plan file
