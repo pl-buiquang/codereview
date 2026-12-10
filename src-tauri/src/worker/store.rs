@@ -968,6 +968,7 @@ mod tests {
         assert_eq!(db.ack_outbox(id, 1).unwrap(), 1);
         assert_eq!(db.outbox_after(id, 0).unwrap().len(), 1);
         assert_eq!(db.ack_outbox(id, 2).unwrap(), 1);
+        std::thread::sleep(Duration::from_millis(2));
         store.prune(0);
         assert!(
             db.get_run(id).unwrap().is_none(),
