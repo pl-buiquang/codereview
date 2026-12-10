@@ -11,6 +11,8 @@ The review screen shows the diff of a GitHub PR or a local "virtual PR" (two bra
 - **File tree.** The left pane has `Files`, `Comments` and (PR reviews only) `Context` tabs. Files are grouped into a directory tree in diff order; single-child directory chains collapse into one node (`src/components`). The Comments tab lists threads with open/resolved filters. The Context tab shows the linked board card's metadata (plan files, links, notes, Claude sessions). Hide or show the pane with `b`.
 - **Viewed.** Each file header has a checkbox that collapses the file. It is stored per review and still works on published reviews.
 - **Go to definition.** Hold `⌘/Ctrl` and hover an identifier: it is underlined when a declaration exists. Click it to jump (see [Go to definition](#go-to-definition)).
+- **Blame mode.** The header's "Blame" button (or `Shift+B`) adds a blame column. It switches the diff to unified, and turning it off restores the previous layout; picking Split also turns it off. Context and added lines are blamed at the review head, removed lines at the base. The first line of each run of one commit shows its age, author, subject, PR number (parsed from a `(#123)` or `Merge pull request #123` subject, or matched to a mirrored PR head) and a commit icon. The other lines show a bar tinted by age. Click a blame cell to open the file at that commit. The PR number opens its review (`⌘/Ctrl`-click opens GitHub), and the commit icon opens the repository graph at that commit. Blame is only fetched while the mode is on. It needs a local clone; remote-only reviews disable it. The mode is per tab and not saved.
+- **File history.** The "View file" button has a menu with "File history": the commits that touched the file (`git log --follow`, 100 per page), from the review head back. Click one to open the file at that commit, read-only and with blame on. The file pane has the same Blame button.
 - **Find.** `⌘/Ctrl + F` opens "Find in diff", or "Find in file" while the file pane is open (it searches that file only). `Enter` / `Shift+Enter` go to the next / previous match, `Esc` closes.
 
 ## Go to definition
@@ -133,6 +135,7 @@ Defaults from `SHORTCUT_ACTIONS` in `src/lib/shortcuts.ts`. Every one can be reb
 | `'` | Toggle chat panel |
 | `⌘/Ctrl + F` | Find in the diff |
 | `?` | Toggle shortcut help |
+| `Shift + B` | Toggle blame mode (diff, file pane, repository graph diff) |
 | `Esc` | Close find / help / composer / line cursor (fixed) |
 
 Notes:
@@ -145,6 +148,7 @@ Notes:
 - `src/components/ReviewView.tsx`: header, diff rendering, expanders, composer, threads, export modal.
 - `src/components/FileJumpList.tsx`: left pane (file tree, comment list, Context tab).
 - `src/components/FileViewPane.tsx`: full-file slide-out pane.
+- `src/lib/blame.ts`, `src/components/BlameGutter.tsx`, `FileHistoryList.tsx`, `CommitFileView.tsx`, `ViewFileButton.tsx`, `CommitLinks.tsx`: blame mode and file history. Backend in `src-tauri/src/graph/blame.rs` and `src-tauri/src/commands/blame.rs`.
 - `src/components/ReviewSwitcher.tsx`: switching between reviews of one target.
 - `src/components/ContextPane.tsx`: board-card context tab.
 - `src/lib/diff.ts`: parsing, tokenizing, expand ranges, suggestion fences, large-diff check.

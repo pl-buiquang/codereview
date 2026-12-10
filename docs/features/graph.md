@@ -18,6 +18,7 @@ The code has three scopes: **Local** (local branches), **Local + remotes** (defa
 
 - Select a commit to see subject and body, linked PRs, a copyable sha, clickable parents, author and committer, and changed files with counts.
 - Click a file to preview its diff in place of the graph. `Esc` or the close button returns, and previous/next cycle files. Stashes preview the same way.
+- A commit diff has a "Blame" toggle (`Shift+B`) and a "View file" split button whose menu opens "File history". Blame works as in the [review screen](review.md#diff-viewer). Lines are blamed at the commit, and removed lines at its first parent. "View file", a history row or a blame cell replaces the diff with the file at that commit; opening from blame or history turns blame on. `Esc` returns to the diff. WIP and stash previews have no blame.
 - A dashed **`// WIP +N`** row sits above HEAD when the context checkout has uncommitted changes. Its panel lists Staged, Unstaged and Untracked files.
 
 ## Git actions
