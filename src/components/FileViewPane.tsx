@@ -26,6 +26,14 @@ import { filterDiffMatches, wrapIndex } from "../lib/diffSearch";
 import { useDefinitionLinks, type DefinitionLookup } from "../lib/useDefinitionLinks";
 import { groupThreads, isDraftReply, type CommentThread } from "../lib/threads";
 import type { ReviewDetail } from "../lib/types";
+import type { BlameRepo } from "../lib/blame";
+import { currentShortcutBindings } from "../lib/settings";
+import { actionFor } from "../lib/shortcuts";
+import { isEditableTarget } from "../lib/keyboard";
+import { BlameButton } from "./BlameButton";
+import { useBlameGutter, type OpenCommitFile } from "./BlameGutter";
+
+const NO_BLAME_REPO: BlameRepo = { repoId: -1, owner: null, name: null };
 
 interface Selection {
   anchorLine: number;
@@ -53,6 +61,10 @@ export function FileViewPane({
   diffPaths,
   definitionOpen,
   onLookup,
+  blame,
+  blameRepo,
+  onToggleBlame,
+  onOpenCommit,
   onClose,
   onSaving,
   onSaved,
@@ -75,6 +87,11 @@ export function FileViewPane({
   /** The definition popover is open (it owns the next Escape). */
   definitionOpen: boolean;
   onLookup: (lookup: DefinitionLookup) => void;
+  blame: boolean;
+  /** `null` without a local clone. */
+  blameRepo: BlameRepo | null;
+  onToggleBlame: () => void;
+  onOpenCommit: OpenCommitFile;
   onClose: () => void;
   onSaving: () => void;
   onSaved: () => void;
@@ -96,6 +113,15 @@ export function FileViewPane({
         searchInputRef.current?.select();
         return;
       }
+      if (
+        blameRepo &&
+        !isEditableTarget(e.target) &&
+        actionFor(e, "review", currentShortcutBindings()) === "toggleBlame"
+      ) {
+        e.preventDefault();
+        onToggleBlame();
+        return;
+      }
       // the search input and the definition popover handle their own Escape
       if (e.key !== "Escape" || e.defaultPrevented || definitionOpen) return;
       if (searchOpen) setSearchOpen(false);
@@ -103,7 +129,16 @@ export function FileViewPane({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, definitionOpen, searchOpen, onClose]);
+  }, [active, definitionOpen, searchOpen, onClose, blameRepo, onToggleBlame]);
+
+  const blameOn = blame && blameRepo != null;
+  const { renderGutter, error: blameError } = useBlameGutter({
+    enabled: blameOn,
+    repo: blameRepo ?? NO_BLAME_REPO,
+    headSha: detail.review.head_sha,
+    headPath: filePath,
+    onOpen: onOpenCommit,
+  });
 
   useDefinitionLinks({
     rootRef: bodyRef,
@@ -306,6 +341,11 @@ export function FileViewPane({
               Click a line to comment · folds into the review summary
             </span>
           )}
+          <BlameButton
+            active={blameOn}
+            disabledReason={blameRepo ? null : "Blame needs a local clone of this repository"}
+            onToggle={onToggleBlame}
+          />
           <button className="btn-icon" title="Close (Esc)" onClick={onClose}>
             ✕
           </button>
@@ -328,6 +368,7 @@ export function FileViewPane({
         )}
         <div className="file-view-pane-body" ref={bodyRef} data-file-path={filePath}>
           {sourceQuery.isLoading && <p className="muted">Loading file…</p>}
+          {blameOn && blameError != null && <p className="error">Blame failed: {String(blameError)}</p>}
           {sourceQuery.isError && (
             <p className="error">Could not load file: {String(sourceQuery.error)}</p>
           )}
@@ -361,6 +402,8 @@ export function FileViewPane({
                 </div>
               )}
               <Diff
+                className={blameOn ? "blame-on" : undefined}
+                renderGutter={renderGutter}
                 viewType={"unified" as ViewType}
                 diffType="modify"
                 hunks={synthetic.hunks}

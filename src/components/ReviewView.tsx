@@ -72,6 +72,12 @@ import {
 } from "../lib/focus";
 import { approveAndAutoMerge } from "../lib/prActions";
 import { FileViewPane } from "./FileViewPane";
+import { useDiffViewMode, type BlameRepo } from "../lib/blame";
+import { BlameButton } from "./BlameButton";
+import { useBlameGutter, type OpenCommitFile } from "./BlameGutter";
+import { ViewFileButton } from "./ViewFileButton";
+import { FileHistoryList } from "./FileHistoryList";
+import { CommitFileView } from "./CommitFileView";
 import { GithubThread } from "./GithubThread";
 import { ShortcutHelp } from "./ShortcutHelp";
 import { Markdown } from "./Markdown";
@@ -146,6 +152,11 @@ import type {
 
 type SaveState = "idle" | "saving" | "saved";
 
+type AltPane = { kind: "history"; path: string } | { kind: "commit"; sha: string; path: string; summary?: string };
+
+const NO_CLONE = "Blame and history need a local clone of this repository";
+const NO_BLAME_REPO: BlameRepo = { repoId: -1, owner: null, name: null };
+
 const EXPAND_CHUNK = 20;
 
 /** Scroll an element to the middle of its scroller and flash it briefly. */
@@ -167,11 +178,13 @@ const panelMaxWidth = () => Math.round(window.innerWidth * 0.6);
 export function ReviewView({ reviewId }: { reviewId: number }) {
   const queryClient = useQueryClient();
   const defaultViewType = useSettingsStore((s) => s.defaultViewType);
-  const [viewType, setViewType] = useState<ViewType>(defaultViewType);
+  const { viewType, setViewType, blame, toggleBlame, enableBlame } = useDiffViewMode(defaultViewType);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [filePanePath, setFilePanePath] = useState<string | null>(null);
   const [filePaneFocus, setFilePaneFocus] = useState<{ line: number } | null>(null);
+  const [altPane, setAltPane] = useState<AltPane | null>(null);
   const openFilePane = useCallback((path: string | null, line?: number) => {
+    setAltPane(null);
     setFilePanePath(path);
     setFilePaneFocus(path != null && line != null ? { line } : null);
   }, []);
@@ -246,6 +259,28 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     queryKey: ["review", reviewId],
     queryFn: () => api.getReview(reviewId),
   });
+  const detailData = detailQuery.data;
+  const hasClone = detailData?.local_path != null && detailData.review.head_sha != null;
+  const blameRepoId = detailData?.target.repo_id;
+  const blameOwner = detailData?.remote_owner ?? null;
+  const blameName = detailData?.remote_name ?? null;
+  const blameRepo = useMemo<BlameRepo | null>(
+    () => (blameRepoId != null ? { repoId: blameRepoId, owner: blameOwner, name: blameName } : null),
+    [blameRepoId, blameOwner, blameName],
+  );
+  const openCommitFile = useCallback<OpenCommitFile>(
+    ({ sha, path, summary }) => {
+      setFilePanePath(null);
+      setAltPane({ kind: "commit", sha, path, summary });
+      enableBlame();
+    },
+    [enableBlame],
+  );
+  const openHistory = useCallback((path: string) => {
+    setFilePanePath(null);
+    setAltPane({ kind: "history", path });
+  }, []);
+  const closeAltPane = useCallback(() => setAltPane(null), []);
   // Local targets (and PRs with a clone) follow the branch via the repo watcher.
   useRepoWatch(detailQuery.data?.local_path != null ? detailQuery.data.target.repo_id : null);
 
@@ -833,7 +868,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     const onKey = (e: KeyboardEvent) => {
       const action = actionFor(e, "review", currentShortcutBindings());
       if (action === "find") {
-        if (filePanePath) return; // the file pane searches its own file
+        if (filePanePath || altPane) return; // the file pane searches its own file
         e.preventDefault();
         setSearchOpen(true);
         searchInputRef.current?.select();
@@ -848,13 +883,13 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           setShowHelp(false);
           return;
         }
-        if (filePanePath) return; // FileViewPane owns its own Escape
+        if (filePanePath || altPane) return; // FileViewPane owns its own Escape
         const i = cursorFileRef.current;
         if (i != null) fileKbRef.current.get(i)?.clearCursor();
         return;
       }
       if (isEditableTarget(e.target)) return;
-      if (filePanePath || showHelp) {
+      if (filePanePath || altPane || showHelp) {
         // While help is open, only ? toggles it back off.
         if (action === "toggleHelp" && !filePanePath) setShowHelp(false);
         return;
@@ -925,6 +960,10 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
         case "toggleHelp":
           setShowHelp(true);
           break;
+        case "toggleBlame":
+          if (!hasClone) return;
+          toggleBlame();
+          break;
         default:
           return;
       }
@@ -936,6 +975,9 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     isActiveTab,
     showHelp,
     filePanePath,
+    altPane,
+    hasClone,
+    toggleBlame,
     npThreadNav,
     searchOpen,
     toggleSidebar,
@@ -964,6 +1006,9 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
         readOnly={readOnly}
         viewType={viewType}
         setViewType={setViewType}
+        blame={blame}
+        onToggleBlame={toggleBlame}
+        hasClone={hasClone}
         focusView={focusView}
         focusActions={focusActions}
         generateFocus={generateFocus}
@@ -1092,6 +1137,10 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
               onReveal={reveal}
               onUnreveal={unreveal}
               onOpenFilePane={openFilePane}
+              blame={blame}
+              blameRepo={hasClone ? blameRepo : null}
+              onOpenCommit={openCommitFile}
+              onOpenHistory={openHistory}
               onSaving={onDiffSaving}
               onSaved={onDiffSaved}
               onCommentsChanged={onDiffCommentsChanged}
@@ -1140,6 +1189,10 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           definitionOpen={definition != null}
           onLookup={setDefinition}
           readOnly={readOnly}
+          blame={blame}
+          blameRepo={hasClone ? blameRepo : null}
+          onToggleBlame={toggleBlame}
+          onOpenCommit={openCommitFile}
           onDraftToChat={draftToChat}
           onClose={() => setFilePanePath(null)}
           onSaving={() => setSaveState("saving")}
@@ -1151,6 +1204,37 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
             queryClient.invalidateQueries({ queryKey: ["review", reviewId] })
           }
         />
+      )}
+
+      {altPane && blameRepo && detail.review.head_sha && (
+        <>
+          <div className="quick-view-backdrop" onClick={closeAltPane} />
+          <aside className="file-view-pane">
+            {altPane.kind === "history" ? (
+              <FileHistoryList
+                repo={blameRepo}
+                sha={detail.review.head_sha}
+                path={altPane.path}
+                active={isActiveTab}
+                onOpenVersion={openCommitFile}
+                onClose={closeAltPane}
+              />
+            ) : (
+              <CommitFileView
+                key={`${altPane.sha}:${altPane.path}`}
+                repo={blameRepo}
+                sha={altPane.sha}
+                path={altPane.path}
+                summary={altPane.summary}
+                blame={blame}
+                active={isActiveTab}
+                onToggleBlame={toggleBlame}
+                onOpenCommit={openCommitFile}
+                onClose={closeAltPane}
+              />
+            )}
+          </aside>
+        </>
       )}
 
       {showHelp && <ShortcutHelp onClose={() => setShowHelp(false)} />}
@@ -1291,6 +1375,9 @@ function ReviewHeader({
   readOnly,
   viewType,
   setViewType,
+  blame,
+  onToggleBlame,
+  hasClone,
   focusView,
   focusActions,
   generateFocus,
@@ -1308,6 +1395,9 @@ function ReviewHeader({
   readOnly: boolean;
   viewType: ViewType;
   setViewType: (v: ViewType) => void;
+  blame: boolean;
+  onToggleBlame: () => void;
+  hasClone: boolean;
   focusView: FocusView | null;
   focusActions: FocusActions;
   generateFocus: GenerateFocus;
@@ -1879,6 +1969,7 @@ function ReviewHeader({
             Unified
           </button>
         </div>
+        <BlameButton active={blame} disabledReason={hasClone ? null : NO_CLONE} onToggle={onToggleBlame} />
         {focusView?.focus.planned_at != null && (
           <FocusLevelSelect level={focusView.focus.level} onChange={focusActions.setLevel} />
         )}
@@ -2375,6 +2466,10 @@ const ReviewDiff = memo(function ReviewDiff({
   onReveal,
   onUnreveal,
   onOpenFilePane,
+  blame,
+  blameRepo,
+  onOpenCommit,
+  onOpenHistory,
   onSaving,
   onSaved,
   onCommentsChanged,
@@ -2397,6 +2492,11 @@ const ReviewDiff = memo(function ReviewDiff({
   onReveal: (ids: string[]) => void;
   onUnreveal: (ids: string[]) => void;
   onOpenFilePane: (path: string) => void;
+  blame: boolean;
+  /** `null` without a local clone: blame and history are unavailable. */
+  blameRepo: BlameRepo | null;
+  onOpenCommit: OpenCommitFile;
+  onOpenHistory: (path: string) => void;
   onSaving: () => void;
   onSaved: () => void;
   onCommentsChanged: () => void;
@@ -2427,6 +2527,10 @@ const ReviewDiff = memo(function ReviewDiff({
             onReveal={onReveal}
             onUnreveal={onUnreveal}
             onOpenFilePane={onOpenFilePane}
+            blame={blame}
+            blameRepo={blameRepo}
+            onOpenCommit={onOpenCommit}
+            onOpenHistory={onOpenHistory}
             onSaving={onSaving}
             onSaved={onSaved}
             onCommentsChanged={onCommentsChanged}
@@ -2462,6 +2566,10 @@ const FileReview = memo(function FileReview({
   onReveal,
   onUnreveal,
   onOpenFilePane,
+  blame,
+  blameRepo,
+  onOpenCommit,
+  onOpenHistory,
   onSaving,
   onSaved,
   onCommentsChanged,
@@ -2483,6 +2591,10 @@ const FileReview = memo(function FileReview({
   onReveal: (ids: string[]) => void;
   onUnreveal: (ids: string[]) => void;
   onOpenFilePane: (path: string) => void;
+  blame: boolean;
+  blameRepo: BlameRepo | null;
+  onOpenCommit: OpenCommitFile;
+  onOpenHistory: (path: string) => void;
   onSaving: () => void;
   onSaved: () => void;
   onCommentsChanged: () => void;
@@ -2999,9 +3111,8 @@ const FileReview = memo(function FileReview({
               <Icon name="comment" size={12} /> Comment on file
             </button>
           )}
-          <button
-            className="btn btn-sm btn-ghost view-file-btn"
-            title={
+          <ViewFileButton
+            viewTitle={
               isDeleted
                 ? "File was deleted; no head version to view"
                 : isRaster
@@ -3012,13 +3123,13 @@ const FileReview = memo(function FileReview({
                       ? "File too large to view here; open it in VSCode"
                       : "View the full file and comment on any line"
             }
-            disabled={isDeleted || (isRaster ? imageDiffStatus.isLoading : file.isBinary || tooLarge)}
-            onClick={() =>
+            viewDisabled={isDeleted || (isRaster ? imageDiffStatus.isLoading : file.isBinary || tooLarge)}
+            onViewFile={() =>
               isRaster ? openImageDiffs(reviewId, imageDiffStatus.data?.state, path) : onOpenFilePane(path)
             }
-          >
-            <Icon name="eye" size={12} /> View file
-          </button>
+            historyDisabledReason={blameRepo ? null : NO_CLONE}
+            onHistory={() => onOpenHistory(isDeleted ? file.oldPath : file.newPath)}
+          />
           <button
             className="btn btn-sm btn-ghost open-file-btn"
             title={
@@ -3138,6 +3249,9 @@ const FileReview = memo(function FileReview({
           onExpandLeading={expandLeading}
           onExpandTrailing={expandTrailing}
           onLineClick={onLineClick}
+          blame={blame && blameRepo != null && !tooLarge}
+          blameRepo={blameRepo}
+          onOpenCommit={onOpenCommit}
           onSaving={onSaving}
           onSaved={onSaved}
           onCommentsChanged={onCommentsChanged}
@@ -3176,6 +3290,9 @@ function FileBody({
   onExpandLeading,
   onExpandTrailing,
   onLineClick,
+  blame,
+  blameRepo,
+  onOpenCommit,
   onSaving,
   onSaved,
   onCommentsChanged,
@@ -3211,13 +3328,32 @@ function FileBody({
   onExpandLeading: (n: number) => void;
   onExpandTrailing: (n: number) => void;
   onLineClick: (args: { change: ChangeData | null }, event: React.MouseEvent) => void;
+  blame: boolean;
+  blameRepo: BlameRepo | null;
+  onOpenCommit: OpenCommitFile;
   onSaving: () => void;
   onSaved: () => void;
   onCommentsChanged: () => void;
   onDraftToChat?: (text: string) => void;
 }) {
+  const hasDeletions = useMemo(
+    () => file.hunks.some((h) => h.changes.some((c) => c.type === "delete")),
+    [file.hunks],
+  );
+  const { renderGutter, error: blameError } = useBlameGutter({
+    enabled: blame,
+    repo: blameRepo ?? NO_BLAME_REPO,
+    headSha,
+    headPath: file.type === "delete" ? null : file.newPath,
+    baseSha,
+    basePath: file.type === "add" || !hasDeletions ? null : file.oldPath,
+    onOpen: onOpenCommit,
+  });
   return (
     <>
+      {blame && blameError != null && (
+        <p className="muted expand-error-note">Blame unavailable: {String(blameError)}</p>
+      )}
       {expandError && (
         <p className="muted expand-error-note">
           Context expansion unavailable: {expandError}
@@ -3268,6 +3404,7 @@ function FileBody({
         </p>
       ) : (
         <Diff
+          className={blame ? "blame-on" : undefined}
           viewType={viewType}
           diffType={file.type}
           hunks={hunks}
@@ -3276,6 +3413,7 @@ function FileBody({
           selectedChanges={selectedChanges}
           generateLineClassName={generateLineClassName}
           gutterEvents={{ onClick: onLineClick }}
+          renderGutter={renderGutter}
         >
           {(renderedHunks) => {
             // Each rendered hunk maps back to the parsed hunks it covers (context
