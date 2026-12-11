@@ -54,7 +54,10 @@ export type IconName =
   | "terminal"
   | "pin"
   | "dot"
-  | "kebab";
+  | "kebab"
+  | "split"
+  | "unified"
+  | "focus";
 
 const STROKE: Record<Exclude<IconName, "dot" | "kebab">, ReactNode> = {
   menu: <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />,
@@ -128,6 +131,24 @@ const STROKE: Record<Exclude<IconName, "dot" | "kebab">, ReactNode> = {
     </>
   ),
   chev: <path d="m4.5 6.5 3.5 3.5L11.5 6.5" />,
+  split: (
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <path d="M8 3v10" />
+    </>
+  ),
+  unified: (
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <path d="M5 6.5h6M5 9.5h6" />
+    </>
+  ),
+  focus: (
+    <>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />
+    </>
+  ),
   check: <path d="m3.5 8.5 3 3 6-6.5" />,
   back: <path d="M9.5 3.5 5 8l4.5 4.5" />,
   ext: (

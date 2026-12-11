@@ -1210,12 +1210,59 @@ td.diff-code {
   color: var(--warning);
   border-color: var(--warning);
 }
-.save-state {
-  color: var(--text-3);
+.review-header-top .view-options {
+  margin-left: auto;
+}
+.view-options {
+  position: relative;
+}
+.view-options-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.view-options-states {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-2);
+}
+.view-options-states > span {
+  display: inline-flex;
+}
+.view-options-panel {
+  min-width: 240px;
+  gap: 2px;
+}
+.view-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+}
+.view-options-label {
+  color: var(--text-2);
   font-size: 12px;
 }
-.review-header-top .view-toggle {
-  margin-left: auto;
+.view-options-panel .view-toggle button {
+  width: auto;
+  padding: 0 10px;
+}
+.view-options-panel .view-options-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.view-options-panel .view-options-item:disabled {
+  color: var(--text-3);
+  cursor: default;
+  background: transparent;
+}
+.view-options-check {
+  display: inline-block;
+  width: 12px;
 }
 .review-pr-chips {
   display: flex;
@@ -1251,6 +1298,11 @@ td.diff-code {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.head-moved-icon {
+  color: var(--warning);
+  font-size: 14px;
+  cursor: help;
 }
 .head-moved-badge {
   padding: 2px 8px;

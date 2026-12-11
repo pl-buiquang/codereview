@@ -294,10 +294,11 @@ describe("ReviewView focus overlay", () => {
     expect(screen.queryByText("hidden-hunk note")).not.toBeInTheDocument();
   });
 
-  it("starts a generation from the header", async () => {
+  it("starts a generation from the view options menu", async () => {
     const user = userEvent.setup();
     handlers.getFocus = vi.fn(() => Promise.resolve(null));
     renderReview();
+    await user.click(await screen.findByRole("button", { name: "View options" }));
     await user.click(await screen.findByRole("button", { name: /Generate focus/ }));
     const pop = screen.getByRole("dialog", { name: "Generate focus" });
     await user.click(within(pop).getByRole("button", { name: "Generate" }));
@@ -343,7 +344,9 @@ describe("ReviewView focus overlay", () => {
     handlers.checkEnvironment = vi.fn(() =>
       Promise.resolve({ git: "git", gh: "gh", gh_authed: true, claude: null }),
     );
+    const user = userEvent.setup();
     renderReview();
+    await user.click(await screen.findByRole("button", { name: "View options" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Generate focus/ })).toBeDisabled(),
     );
@@ -362,7 +365,7 @@ describe("ReviewView pin", () => {
     );
     renderReview();
 
-    expect(await screen.findByText("2 new commits")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "2 new commits" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Update review" }));
     await waitFor(() => expect(handlers.updateReviewPin).toHaveBeenCalledWith(7));
   });

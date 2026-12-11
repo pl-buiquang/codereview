@@ -54,10 +54,8 @@ import { FileJumpList, type CommentJump } from "./FileJumpList";
 import { FileJumpPicker, type FileEntry } from "./FileJumpPicker";
 import {
   FocusDigest,
-  FocusGenerate,
   FocusHiddenBar,
   FocusHunkMeta,
-  FocusLevelSelect,
   useFocusActions,
   useGenerateFocus,
   type FocusActions,
@@ -73,7 +71,7 @@ import {
 import { approveAndAutoMerge } from "../lib/prActions";
 import { FileViewPane } from "./FileViewPane";
 import { useDiffViewMode, type BlameRepo } from "../lib/blame";
-import { BlameButton } from "./BlameButton";
+import { ViewOptionsMenu } from "./ViewOptionsMenu";
 import { useBlameGutter, type OpenCommitFile } from "./BlameGutter";
 import { ViewFileButton } from "./ViewFileButton";
 import { FileHistoryList } from "./FileHistoryList";
@@ -93,7 +91,7 @@ import { ReviewSwitcher } from "./ReviewSwitcher";
 import { StackNav } from "./StackNav";
 import { actionFor } from "../lib/shortcuts";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
-import { AutoMergeBadge, CiBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
+import { AutoMergeBadge, CiBadge, MergeableBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
 import { Icon } from "./icons";
 import { AgentSessionItems, KebabMenu } from "./KebabMenu";
 import { githubPrUrl } from "../lib/githubUrl";
@@ -152,7 +150,7 @@ import type {
   Side,
 } from "../lib/types";
 
-type SaveState = "idle" | "saving" | "saved";
+const noop = () => {};
 
 type AltPane = AltPanePos;
 
@@ -181,7 +179,6 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   const queryClient = useQueryClient();
   const defaultViewType = useSettingsStore((s) => s.defaultViewType);
   const { viewType, setViewType, blame, toggleBlame, enableBlame } = useDiffViewMode(defaultViewType);
-  const [saveState, setSaveState] = useState<SaveState>("saved");
   const [filePanePath, setFilePanePath] = useState<string | null>(null);
   const [filePaneFocus, setFilePaneFocus] = useState<{ line: number } | null>(null);
   const [altPane, setAltPane] = useState<AltPane | null>(null);
@@ -246,9 +243,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   const focusActions = useFocusActions(reviewId);
   // Stable handlers: ReviewDiff/FileReview are memoized so a tab switch (which
   // re-renders this view via isActiveTab) leaves the heavy diff subtree alone.
-  const onDiffSaving = useCallback(() => setSaveState("saving"), []);
   const onDiffSaved = useCallback(() => {
-    setSaveState("saved");
     queryClient.invalidateQueries({ queryKey: ["review", reviewId] });
   }, [queryClient, reviewId]);
   const onDiffCommentsChanged = useCallback(
@@ -1056,7 +1051,6 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     <section className="main-panel review-panel">
       <ReviewHeader
         detail={detail}
-        saveState={saveState}
         readOnly={readOnly}
         viewType={viewType}
         setViewType={setViewType}
@@ -1136,9 +1130,8 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
               readOnly={readOnly}
               bodyRef={summaryBodyRef}
               summaryAppend={summaryAppend}
-              onSaving={() => setSaveState("saving")}
+              onSaving={noop}
               onSaved={() => {
-                setSaveState("saved");
                 queryClient.invalidateQueries({ queryKey: ["reviews"] });
               }}
             />
@@ -1196,7 +1189,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
               blameRepo={hasClone ? blameRepo : null}
               onOpenCommit={openCommitFile}
               onOpenHistory={openHistory}
-              onSaving={onDiffSaving}
+              onSaving={noop}
               onSaved={onDiffSaved}
               onCommentsChanged={onDiffCommentsChanged}
               onSendToChat={sendToChat}
@@ -1251,9 +1244,8 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
           onOpenHistory={openHistory}
           onDraftToChat={draftToChat}
           onClose={() => setFilePanePath(null)}
-          onSaving={() => setSaveState("saving")}
+          onSaving={noop}
           onSaved={() => {
-            setSaveState("saved");
             queryClient.invalidateQueries({ queryKey: ["review", reviewId] });
           }}
           onCommentsChanged={() =>
@@ -1428,7 +1420,6 @@ function PrLink({
 
 function ReviewHeader({
   detail,
-  saveState,
   readOnly,
   viewType,
   setViewType,
@@ -1448,7 +1439,6 @@ function ReviewHeader({
   /** PNG/JPEG/SVG files the diff changes. */
   imageFileCount: number;
   detail: ReviewDetail;
-  saveState: SaveState;
   readOnly: boolean;
   viewType: ViewType;
   setViewType: (v: ViewType) => void;
@@ -1997,6 +1987,7 @@ function ReviewHeader({
               pr={owner && name && prNumber != null ? { owner, name, number: prNumber } : undefined}
             />
             <ReviewDecisionBadge decision={prMetaQuery.data?.reviewDecision} />
+            <MergeableBadge mergeable={prMetaQuery.data?.mergeable ?? null} />
             <AutoMergeBadge
               method={prMetaQuery.data?.autoMerge?.mergeMethod ?? (prMetaQuery.data?.autoMerge ? "MERGE" : null)}
               enabledBy={prMetaQuery.data?.autoMerge?.enabledBy?.login}
@@ -2011,25 +2002,17 @@ function ReviewHeader({
             hasClone={detail.local_path != null}
           />
         )}
-        <span className="save-state">{saveState === "saving" ? "Saving…" : "Saved"}</span>
-        <div className="view-toggle">
-          <button
-            className={viewType === "split" ? "active" : ""}
-            onClick={() => setViewType("split")}
-          >
-            Split
-          </button>
-          <button
-            className={viewType === "unified" ? "active" : ""}
-            onClick={() => setViewType("unified")}
-          >
-            Unified
-          </button>
-        </div>
-        <BlameButton active={blame} disabledReason={hasClone ? null : NO_CLONE} onToggle={onToggleBlame} />
-        {focusView?.focus.planned_at != null && (
-          <FocusLevelSelect level={focusView.focus.level} onChange={focusActions.setLevel} />
-        )}
+        <ViewOptionsMenu
+          viewType={viewType}
+          setViewType={setViewType}
+          blame={blame}
+          onToggleBlame={onToggleBlame}
+          blameDisabledReason={hasClone ? null : NO_CLONE}
+          focusView={focusView}
+          focusActions={focusActions}
+          generateFocus={generateFocus}
+          claudeAvailable={claudeAvailable}
+        />
         {imageFileCount > 0 && (
           <button
             className="btn"
@@ -2044,25 +2027,19 @@ function ReviewHeader({
             {imageDiffStatus.data?.state === "running" && <span className="spinner" />} {imageDiffMenu.label}
           </button>
         )}
-        {(!hasFocus || focusGenerating) && (
-          <FocusGenerate
-            key={focusView?.focus.planned_at ?? "none"}
-            view={focusView}
-            claudeAvailable={claudeAvailable}
-            generate={generateFocus}
-          />
-        )}
         {pinMoved && (
           <span className="head-moved">
             <span
-              className="head-moved-badge"
+              className="head-moved-icon"
+              role="img"
+              aria-label={movedLabel}
               title={
                 isDraft
-                  ? "The branch moved since this review's commits. Update review moves it to the latest commits and re-anchors its comments."
-                  : "The branch moved since the commits this review was written against."
+                  ? `${movedLabel}: the branch moved since this review's commits. Update review moves it to the latest commits and re-anchors its comments.`
+                  : `${movedLabel}: the branch moved since the commits this review was written against.`
               }
             >
-              {movedLabel}
+              ⚠
             </span>
             <UpdateReviewButton
               busy={updatePin.isPending || newReviewSince.isPending}
