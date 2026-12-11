@@ -2029,19 +2029,12 @@ function ReviewHeader({
         )}
         {pinMoved && (
           <span className="head-moved">
-            <span
-              className="head-moved-icon"
-              role="img"
-              aria-label={movedLabel}
-              title={
+            <UpdateReviewButton
+              warning={
                 isDraft
                   ? `${movedLabel}: the branch moved since this review's commits. Update review moves it to the latest commits and re-anchors its comments.`
                   : `${movedLabel}: the branch moved since the commits this review was written against.`
               }
-            >
-              ⚠
-            </span>
-            <UpdateReviewButton
               busy={updatePin.isPending || newReviewSince.isPending}
               canUpdate={isDraft}
               canQuickView={isPr}

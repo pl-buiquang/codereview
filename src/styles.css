@@ -1301,8 +1301,8 @@ td.diff-code {
 }
 .head-moved-icon {
   color: var(--warning);
-  font-size: 14px;
-  cursor: help;
+  font-size: 12px;
+  margin-right: 4px;
 }
 .head-moved-badge {
   padding: 2px 8px;

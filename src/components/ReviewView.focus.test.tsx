@@ -365,8 +365,9 @@ describe("ReviewView pin", () => {
     );
     renderReview();
 
-    expect(await screen.findByRole("img", { name: "2 new commits" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Update review" }));
+    const update = await screen.findByRole("button", { name: "Update review" });
+    expect(update).toHaveAttribute("title", expect.stringContaining("2 new commits"));
+    await user.click(update);
     await waitFor(() => expect(handlers.updateReviewPin).toHaveBeenCalledWith(7));
   });
 

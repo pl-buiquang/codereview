@@ -5,6 +5,7 @@ import { UpdateReviewButton } from "./UpdateReviewButton";
 
 function setup(over: Partial<React.ComponentProps<typeof UpdateReviewButton>> = {}) {
   const props = {
+    warning: "2 new commits",
     busy: false,
     canUpdate: true,
     canQuickView: true,
@@ -46,12 +47,12 @@ describe("UpdateReviewButton", () => {
 
   it("local drafts get no menu, local published reviews get nothing", () => {
     const { unmount } = render(
-      <UpdateReviewButton busy={false} canUpdate canQuickView={false} onUpdate={vi.fn()} onQuickView={vi.fn()} />,
+      <UpdateReviewButton warning="2 new commits" busy={false} canUpdate canQuickView={false} onUpdate={vi.fn()} onQuickView={vi.fn()} />,
     );
     expect(screen.queryByRole("button", { name: "More update options" })).not.toBeInTheDocument();
     unmount();
     const { container } = render(
-      <UpdateReviewButton busy={false} canUpdate={false} canQuickView={false} onUpdate={vi.fn()} onQuickView={vi.fn()} />,
+      <UpdateReviewButton warning="2 new commits" busy={false} canUpdate={false} canQuickView={false} onUpdate={vi.fn()} onQuickView={vi.fn()} />,
     );
     expect(container).toBeEmptyDOMElement();
   });

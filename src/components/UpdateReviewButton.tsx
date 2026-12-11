@@ -6,12 +6,14 @@ import { Icon } from "./icons";
  *  since this one (rebase-aware), from which a separate review can be created; it also works on a
  *  review pending on GitHub. */
 export function UpdateReviewButton({
+  warning,
   busy,
   canUpdate,
   canQuickView,
   onUpdate,
   onQuickView,
 }: {
+  warning: string;
   busy: boolean;
   /** Only a draft can be moved to the latest commits. */
   canUpdate: boolean;
@@ -40,11 +42,14 @@ export function UpdateReviewButton({
         disabled={busy || !canUpdate}
         title={
           canUpdate
-            ? "Move this review to the latest commits and re-anchor its comments"
-            : "A review pending on GitHub can't move. Use the menu to view the new commits"
+            ? warning
+            : `${warning} A review pending on GitHub can't move. Use the menu to view the new commits.`
         }
         onClick={onUpdate}
       >
+        <span className="head-moved-icon" aria-hidden="true">
+          ⚠
+        </span>
         {busy ? "Updating…" : "Update review"}
       </button>
       {canQuickView && (
