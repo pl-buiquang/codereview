@@ -7,7 +7,7 @@ Routines, and routines are edited in Sessions → Config. Plain built-in routine
 
 Sessions → Config splits the list in two. **Routines** are plain: yours, plus Babysit and the issue
 routines, fully editable. **System routines** (focus, explain changes, the two AI review levels, board overview, plan issue, image
-diff report, address PR comments) have a Rust handler that owns their prompt and tools; each shows a short description and
+diff report, address PR comments, PR explainer, plan explainer) have a Rust handler that owns their prompt and tools; each shows a short description and
 only four controls: profile, model, timeout and enabled. Every app start puts their prompt and tools back to the shipped
 ones, so a prompt change reaches them on the next launch.
 
@@ -115,6 +115,28 @@ its header:
 
 It refuses to start while Babysit runs on the same PR, since Babysit rebases and pushes that worktree. Only
 branches pushed to `origin` are supported, so fork PRs are not.
+
+## Explainers
+
+Two system routines draw a change as one visual HTML page for a human reader: a TL;DR, a before/after
+picture, 2–4 diagrams or wireframes (new, changed and removed parts highlighted), a change map, the steps
+and the risks. Their prompts and page template are forks of a pair of Claude Code skills, kept in
+`src-tauri/src/routines/builtin/explainer/`. Before it stops, the run renders the page in light and dark
+with a headless Chromium (Playwright, installed under `~/.codereview/explainers/_assets/` on first use,
+which needs `node` on `PATH`). It then reads the screenshots and fixes broken diagrams.
+
+| Routine | Context | Page | Shown |
+|---|---|---|---|
+| **PR explainer** (`pr_explainer`) | `diff`: a PR card or any review | `~/.codereview/explainers/pr/<owner>/<repo>/<n>.html`, one per PR; a local review gets `review/<db>/<id>.html` | In the review: **Generate PR explainer**, then **View PR explainer**, opens it in a full-width pane. Also linked on the PR card as *PR explainer* (the card is tracked when missing). |
+| **Plan explainer** (`plan_explainer`) | issue with a linked `plan` | `~/.codereview/explainers/plan/<owner>/<repo>/<plan stem>.html` | Linked on the issue card as *Explainer*; the done toast opens it in the browser. |
+
+A sidecar `<page>.json` records the head the page was drawn for. When the PR's head moves (or a local
+review is updated to new commits), the review's entry reads **View PR explainer (outdated)** and the pane offers
+**Regenerate**. A local review's page is removed with the review; a PR's page stays with the PR. The run may
+write only its page; it reads the diff with `gh` or `git` and never edits the clone.
+
+The `diff` context type exists for routines like this one: offered on PR cards and on every review, a
+GitHub PR's or a local virtual PR's.
 
 ## Prompt placeholders
 

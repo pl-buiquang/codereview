@@ -62,7 +62,8 @@ Each area has a page under [`docs/features/`](docs/features/).
   editable prompts, via the `claude`, `opencode` or `codex` CLI (profiles pick the harness and model).
   → [focus & AI](docs/features/focus-and-ai.md)
 - **Routines** — unattended AI runs on PRs, issues and the board: babysit CI, plan an issue,
-  refine the plan in an agent session, implement it into a draft PR.
+  refine the plan in an agent session, implement it into a draft PR, draw a PR or a plan as one
+  visual HTML explainer (the PR's opens inside its review).
   → [routines](docs/features/routines.md)
 - **`cr` CLI and deep links** — script the same database from a terminal; `codereview://` links.
   → [CLI](docs/features/cli.md)
