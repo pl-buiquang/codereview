@@ -4,12 +4,15 @@ import { parseDiff } from "react-diff-view";
 import { api } from "../lib/api";
 import { countChanges, fileDisplayPath } from "../lib/diff";
 import { categorize, compileCategoryRules } from "../lib/fileCategory";
-import { useSettingsStore } from "../lib/settings";
+import { isEditableTarget } from "../lib/keyboard";
+import { currentShortcutBindings, useSettingsStore } from "../lib/settings";
+import { actionFor } from "../lib/shortcuts";
 import type { InboxItem } from "../lib/types";
 import { DiffViewer } from "./DiffViewer";
 import { FileJumpPicker } from "./FileJumpPicker";
 import { FileTree, useTreeCollapse, type FileRow } from "./FileTree";
 import { Icon } from "./icons";
+import { PrMetaPanel } from "./PrMetaPanel";
 
 /**
  * Right-hand slide-out previewing an Inbox PR's diff. Nothing is stored: the diff comes
@@ -40,9 +43,9 @@ export function QuickViewPane({
     staleTime: 60_000,
     retry: false,
   });
-  // The mirror copy is instant; it drives the button guards only.
+  // The mirror copy is instant; it drives the button guards and the details panel.
   const metaQuery = useQuery({
-    queryKey: ["mirror-pr-meta", owner, name, item.number],
+    queryKey: ["pr-meta-mirror", owner, name, item.number],
     queryFn: () => api.mirrorPrMeta(owner, name, item.number),
   });
 
@@ -73,6 +76,7 @@ export function QuickViewPane({
       error={diffQuery.isError ? diffQuery.error : null}
       errorHint="Use Open review for large PRs."
       onClose={onClose}
+      details={<PrMetaPanel owner={owner} name={name} number={item.number} />}
       actions={
         <>
           <button className="btn btn-sm btn-primary" onClick={onOpenReview} title="Open (or resume) the review">
@@ -110,6 +114,7 @@ export function QuickDiffPane({
   error,
   errorHint,
   onClose,
+  details,
 }: {
   title: ReactNode;
   titleText?: string;
@@ -119,23 +124,38 @@ export function QuickDiffPane({
   error: unknown;
   errorHint?: string;
   onClose: () => void;
+  details?: ReactNode;
 }) {
   const viewType = useSettingsStore((s) => s.defaultViewType);
   const fileTestPatterns = useSettingsStore((s) => s.fileTestPatterns);
   const fileConfigPatterns = useSettingsStore((s) => s.fileConfigPatterns);
   const [expanded, setExpanded] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  const hasDetails = details != null;
   const [activePath, setActivePath] = useState<string | null>(null);
   const { collapsed, toggleDir } = useTreeCollapse();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.defaultPrevented) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (!hasDetails || isEditableTarget(e.target)) return;
+      if (actionFor(e, "review", currentShortcutBindings()) !== "togglePrDetails") return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest("button, a, summary, [role=button], [role=checkbox], [role=tab]")
+      )
+        return;
       e.preventDefault();
-      onClose();
+      setDetailsOpen((o) => !o);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, hasDetails]);
 
   const files = useMemo(
     () =>
@@ -163,6 +183,10 @@ export function QuickDiffPane({
       status: f.status,
     }));
   }, [files, fileTestPatterns, fileConfigPatterns]);
+  const diffView = useMemo(
+    () => (diffText != null ? <DiffViewer diffText={diffText} viewType={viewType} /> : null),
+    [diffText, viewType],
+  );
   const activeIndex = Math.max(0, files.findIndex((f) => f.path === activePath));
 
   const jumpTo = (path: string) => {
@@ -188,6 +212,17 @@ export function QuickDiffPane({
           >
             <Icon name={expanded ? "collapse" : "expand"} size={14} />
           </button>
+          {hasDetails && (
+            <button
+              className={`btn-icon quick-view-details-toggle${detailsOpen ? "" : " collapsed"}`}
+              title={detailsOpen ? "Hide PR details (Space)" : "Show PR details (Space)"}
+              aria-label={detailsOpen ? "Hide PR details" : "Show PR details"}
+              aria-expanded={detailsOpen}
+              onClick={() => setDetailsOpen((o) => !o)}
+            >
+              <Icon name="chev" size={14} className="quick-view-details-chev" />
+            </button>
+          )}
           <span className="file-path" title={titleText}>
             {title}
           </span>
@@ -196,6 +231,11 @@ export function QuickDiffPane({
             ✕
           </button>
         </div>
+        {hasDetails && (
+          <div className="quick-view-details" hidden={!detailsOpen}>
+            {details}
+          </div>
+        )}
         <div className="quick-view-split">
         {expanded && files.length > 0 && (
           <nav className="jump-list quick-view-tree" aria-label="Files">
@@ -220,7 +260,7 @@ export function QuickDiffPane({
           {diffText != null && (
             <>
               {files.length > 1 && <FileJumpPicker files={files} onPick={jumpTo} />}
-              <DiffViewer diffText={diffText} viewType={viewType} />
+              {diffView}
             </>
           )}
         </div>

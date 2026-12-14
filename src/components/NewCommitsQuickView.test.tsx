@@ -45,6 +45,7 @@ describe("NewCommitsQuickView", () => {
     const button = screen.getByRole("button", { name: "Create review" });
     expect(button).toBeDisabled();
     expect(await screen.findByText("new")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /PR details/ })).toBeNull();
     expect(button).toBeEnabled();
     await userEvent.click(button);
     expect(props.onCreate).toHaveBeenCalledWith({ baseSha: "b2", headSha: "h2" });

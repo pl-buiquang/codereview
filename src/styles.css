@@ -2457,6 +2457,26 @@ td.diff-code {
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
 }
+.file-view-pane-header .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  line-height: 1;
+}
+.quick-view-details-chev {
+  transition: transform 0.12s ease;
+}
+.quick-view-details-toggle.collapsed .quick-view-details-chev {
+  transform: rotate(-90deg);
+}
+.quick-view-details {
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+.quick-view-details > .pr-meta-panel {
+  margin: 10px 12px;
+}
 .file-view-pane-header .file-path {
   flex: 1;
   overflow: hidden;

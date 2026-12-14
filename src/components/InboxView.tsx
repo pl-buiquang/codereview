@@ -218,7 +218,7 @@ export function InboxView() {
       .then(() => {
         toast.success(merge ? `Approved ${label}, auto-merge enabled` : `Approved ${label}`);
         queryClient.invalidateQueries({ queryKey: ["board"] });
-        queryClient.invalidateQueries({ queryKey: ["mirror-pr-meta", owner, name, item.number] });
+        queryClient.invalidateQueries({ queryKey: ["pr-meta-mirror", owner, name, item.number] });
       })
       .catch((e) => toast.error(`${merge ? "Approve & merge" : "Approve"} ${label} failed:\n${String(e)}`));
   };

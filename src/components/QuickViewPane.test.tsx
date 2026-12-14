@@ -5,10 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const quickPrDiff = vi.fn();
 const mirrorPrMeta = vi.fn();
+const prMeta = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
     quickPrDiff: (...a: unknown[]) => quickPrDiff(...a),
     mirrorPrMeta: (...a: unknown[]) => mirrorPrMeta(...a),
+    prMeta: (...a: unknown[]) => prMeta(...a),
   },
 }));
 
@@ -27,7 +29,24 @@ index 1111111..2222222 100644
 const item = { id: "PR_1", type: "pr", number: 7, repo: "acme/widget", title: "Add widgets", author_login: "octocat" } as InboxItem;
 
 function setup(over: { viewerLogin?: string | null; meta?: object } = {}) {
-  mirrorPrMeta.mockResolvedValue({ state: "OPEN", isDraft: false, autoMerge: null, ...over.meta });
+  mirrorPrMeta.mockResolvedValue({
+    state: "OPEN",
+    isDraft: false,
+    autoMerge: null,
+    author: { login: "octocat", avatarUrl: null },
+    reviewRequests: [],
+    reviews: [],
+    base: null,
+    labels: [],
+    checks: [],
+    body: "Widget body",
+    bodyImages: {},
+    additions: 1,
+    deletions: 1,
+    changedFiles: 1,
+    mergeable: "MERGEABLE",
+    ...over.meta,
+  });
   const props = {
     item,
     viewerLogin: over.viewerLogin ?? "me",
@@ -47,6 +66,7 @@ function setup(over: { viewerLogin?: string | null; meta?: object } = {}) {
 beforeEach(() => {
   quickPrDiff.mockReset().mockResolvedValue(DIFF);
   mirrorPrMeta.mockReset();
+  prMeta.mockReset().mockReturnValue(new Promise(() => {}));
 });
 
 describe("QuickViewPane", () => {
@@ -114,5 +134,24 @@ describe("QuickViewPane", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Collapse to side pane" }));
     expect(pane).not.toHaveClass("quick-view-expanded");
+  });
+
+  it("shows the PR details by default and toggles them from the chevron and Space", async () => {
+    setup();
+    await screen.findByRole("button", { name: /a\.txt/ });
+    expect(await screen.findByText("Widget body")).toBeVisible();
+    expect(prMeta).toHaveBeenCalledWith("acme", "widget", 7);
+
+    const toggle = screen.getByRole("button", { name: "Hide PR details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    expect(screen.getByText("Widget body")).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Show PR details" })).toHaveAttribute("aria-expanded", "false");
+
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard(" ");
+    expect(screen.getByText("Widget body")).toBeVisible();
+    await userEvent.keyboard(" ");
+    expect(screen.getByText("Widget body")).not.toBeVisible();
   });
 });
