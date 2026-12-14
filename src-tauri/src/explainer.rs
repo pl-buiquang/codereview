@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::commands::review;
 use crate::db::{Db, DbPath};
@@ -278,7 +278,7 @@ fn review_context_key(source: &Source, review_id: i64) -> String {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn explainer_status(
     review_id: i64,
     db: State<Db>,
@@ -289,6 +289,24 @@ pub fn explainer_status(
     let head = current_head(&conn, &source, Some(review_id));
     let running = active_run(&conn, PR_HANDLER, &review_context_key(&source, review_id));
     Ok(status_of(&root()?, &source, head.as_deref(), running))
+}
+
+/// Start the PR explainer routine on a review (its PR's page, or its own for a local review).
+#[tauri::command]
+pub fn explainer_run(
+    review_id: i64,
+    model: Option<String>,
+    app: AppHandle,
+    db: State<Db>,
+) -> AppResult<()> {
+    let routine = crate::commands::routines::builtin(&db, PR_HANDLER)?;
+    let ctx = crate::routines::context::ContextRef {
+        kind: "review".into(),
+        id: review_id.to_string(),
+        base_paths: vec![],
+    };
+    crate::commands::routines::launch(&app, &routine, &ctx, "", model.as_deref().unwrap_or(""))?;
+    Ok(())
 }
 
 /// Resolve a `crexp://` request path to a page under the root: `.html` only, never the assets.

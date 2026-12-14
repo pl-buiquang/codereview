@@ -28,6 +28,7 @@ import { useSyncBridge } from "./lib/sync";
 import { useRoutineEvents } from "./lib/routines";
 import { useImportLegacyAiModels } from "./lib/aiProfiles";
 import { useImageDiffEvents } from "./lib/imageDiff";
+import { useExplainerEvents } from "./lib/explainer";
 import { brief, log } from "./lib/log";
 import { useUIStore, type HomeSection, type Tab } from "./store";
 import type { AiReviewUpdated } from "./lib/types";
@@ -98,6 +99,7 @@ function App() {
   useRoutineEvents();
   useImportLegacyAiModels();
   useImageDiffEvents();
+  useExplainerEvents();
   const tabs = useUIStore((s) => s.tabs);
   const closeTab = useUIStore((s) => s.closeTab);
   const openRepoIds = useUIStore((s) => s.openRepoIds);

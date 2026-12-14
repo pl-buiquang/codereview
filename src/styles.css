@@ -7315,6 +7315,15 @@ tr.def-flash > td {
   font-size: 12px;
 }
 
+/* PR explainer pane (review header → View PR explainer): the routine's HTML page in a frame. */
+.explainer-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  background: var(--bg);
+}
+
 /* Image diffs panel (review menu → View image diffs): before / after / diff of the changed images. */
 .image-diff-note {
   margin: 0;

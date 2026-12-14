@@ -1,0 +1,88 @@
+import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "../lib/api";
+import { explainerUrl, runExplainer, useExplainerStatus } from "../lib/explainer";
+import { toast } from "../lib/toast";
+import type { ExplainerStatus } from "../lib/types";
+
+export function explainerNote(status: ExplainerStatus | undefined): string | null {
+  switch (status?.state) {
+    case "running":
+      return status.rel ? "Generating a new explainer… This is the previous one." : "Generating the explainer…";
+    case "stale":
+      return "Generated for an earlier head of this PR. Regenerate it for the latest commits.";
+    case "none":
+      return "No explainer yet.";
+    default:
+      return null;
+  }
+}
+
+/** The PR explainer of a review, full width over the review: the routine's page in an iframe. */
+export function ExplainerPane({
+  reviewId,
+  blocked,
+  onClose,
+}: {
+  reviewId: number;
+  /** Why a run can't start (AI off, no Claude), or null. */
+  blocked: string | null;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const status = useExplainerStatus(reviewId).data;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const running = status?.state === "running";
+  const note = explainerNote(status);
+  return (
+    <>
+      <div className="quick-view-backdrop" onClick={onClose} />
+      <aside className="file-view-pane quick-view-expanded explainer-pane" aria-label="PR explainer">
+        <div className="file-view-pane-header">
+          <span className="file-path">PR explainer</span>
+          {running && (
+            <span className="muted">
+              <span className="spinner" /> Generating…
+            </span>
+          )}
+          {status && !running && (
+            <button
+              className="btn btn-sm"
+              disabled={blocked != null}
+              title={blocked ?? "Run the PR explainer routine again"}
+              onClick={() => void runExplainer(reviewId, queryClient)}
+            >
+              {status.state === "none" ? "Generate" : "Regenerate"}
+            </button>
+          )}
+          {status?.path && (
+            <button
+              className="btn btn-sm"
+              title={status.path}
+              onClick={() => void api.openInDefaultApp(status.path!).catch((e) => toast.error(String(e)))}
+            >
+              Open in browser
+            </button>
+          )}
+          <button className="btn-icon" title="Close (Esc)" onClick={onClose}>
+            ✕
+          </button>
+        </div>
+        {note && <p className="image-diff-note">{note}</p>}
+        {status?.rel && (
+          <iframe className="explainer-frame" title="PR explainer" src={explainerUrl(status.rel, status.generated_at)} />
+        )}
+      </aside>
+    </>
+  );
+}

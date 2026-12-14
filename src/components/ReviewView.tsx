@@ -128,6 +128,8 @@ import { prContextKey, useActiveRoutineRuns } from "../lib/routines";
 import { RoutineLaunchModal } from "./routines/RoutineLaunchModal";
 import { ImageDiffLink } from "./ImageDiffLink";
 import { ImageDiffPane } from "./ImageDiffPane";
+import { ExplainerPane } from "./ExplainerPane";
+import { explainerAction, runExplainer, useExplainerStatus, useExplainerUi } from "../lib/explainer";
 import { imageDiffAction, isImagePath, isRasterImagePath, openImageDiffs, useImageDiffStatus, useImageDiffUi } from "../lib/imageDiff";
 import {
   AI_SUBTAGS,
@@ -1627,6 +1629,16 @@ function ReviewHeader({
     setImageDiffOpen(true);
     useImageDiffUi.getState().clear();
   }, [imageDiffRequest, review.id]);
+  const [explainerOpen, setExplainerOpen] = useState(false);
+  const explainerStatus = useExplainerStatus(review.id);
+  const explainerBlocked = aiOff ?? (claudeAvailable ? null : "Claude CLI not found");
+  const explainerMenu = explainerAction(explainerStatus.data, explainerBlocked);
+  const explainerRequest = useExplainerUi((s) => s.request);
+  useEffect(() => {
+    if (explainerRequest !== review.id) return;
+    setExplainerOpen(true);
+    useExplainerUi.getState().clear();
+  }, [explainerRequest, review.id]);
   const newReviewSince = useMutation({
     mutationFn: (pin: { baseSha: string; headSha: string }) => api.newReviewSince(review.id, pin),
     onSuccess: (r) => {
@@ -2027,6 +2039,14 @@ function ReviewHeader({
             {imageDiffStatus.data?.state === "running" && <span className="spinner" />} {imageDiffMenu.label}
           </button>
         )}
+        <button
+          className="btn"
+          disabled={explainerMenu.disabled}
+          title={explainerMenu.title}
+          onClick={() => (explainerMenu.viewOnly ? setExplainerOpen(true) : void runExplainer(review.id, queryClient))}
+        >
+          {explainerStatus.data?.state === "running" && <span className="spinner" />} {explainerMenu.label}
+        </button>
         {pinMoved && (
           <span className="head-moved">
             <UpdateReviewButton
@@ -2443,6 +2463,9 @@ function ReviewHeader({
 
       {imageDiffOpen && (
         <ImageDiffPane reviewId={review.id} initialFile={imageDiffFile} onClose={() => setImageDiffOpen(false)} />
+      )}
+      {explainerOpen && (
+        <ExplainerPane reviewId={review.id} blocked={explainerBlocked} onClose={() => setExplainerOpen(false)} />
       )}
       {showRoutines && (
         <RoutineLaunchModal kind="review" id={String(review.id)} title={target.title} onClose={() => setShowRoutines(false)} />

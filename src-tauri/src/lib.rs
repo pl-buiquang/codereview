@@ -201,6 +201,27 @@ pub fn run() {
                 responder.respond(response.expect("static response parts are valid"));
             });
         })
+        // Serves the routine-written explainer pages (`~/.codereview/explainers`) to the review pane.
+        .register_asynchronous_uri_scheme_protocol("crexp", |_ctx, request, responder| {
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || {
+                let html = explainer::root()
+                    .ok()
+                    .and_then(|root| explainer::resolve_asset(&root, &path))
+                    .and_then(|file| std::fs::read(file).ok());
+                let response = match html {
+                    Some(bytes) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", "text/html; charset=utf-8")
+                        .header("Cache-Control", "no-cache")
+                        .body(bytes),
+                    None => tauri::http::Response::builder()
+                        .status(404)
+                        .body(Vec::new()),
+                };
+                responder.respond(response.expect("static response parts are valid"));
+            });
+        })
         .manage(CrNote(Mutex::new(cr_note)))
         .manage(watch::Watchers::default())
         .manage(routines::manager::RoutineManager::default())
@@ -336,6 +357,7 @@ pub fn run() {
             commands::routines::routine_set_settings,
             commands::image_diff::image_diff_status,
             explainer::explainer_status,
+            explainer::explainer_run,
             commands::image_diff::image_diff_manifest,
             commands::image_diff::image_diff_generate,
             commands::image_diff::image_diff_cancel,
