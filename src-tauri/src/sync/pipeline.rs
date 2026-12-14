@@ -333,6 +333,8 @@ pub struct MirrorKey {
     pub ci_state: Option<String>,
     /// False for rows mirrored before closing references were stored.
     pub has_closing: bool,
+    /// False for rows mirrored before the sync stored the latest reviews.
+    pub has_latest_reviews: bool,
 }
 
 fn mirror_keys(conn: &Connection, ids: &[String]) -> AppResult<HashMap<String, MirrorKey>> {
@@ -342,10 +344,11 @@ fn mirror_keys(conn: &Connection, ids: &[String]) -> AppResult<HashMap<String, M
     let ph = placeholders(ids.len());
     let sql = format!(
         "SELECT p.node_id, 1, p.gh_updated_at, p.head_sha, p.state, p.is_draft, p.review_decision,
-                s.merge_state_status, s.auto_merge_method, s.ci_state, p.closing_issue_ids IS NOT NULL
+                s.merge_state_status, s.auto_merge_method, s.ci_state, p.closing_issue_ids IS NOT NULL,
+                s.latest_reviews_json IS NOT NULL
          FROM gh_pr p LEFT JOIN gh_pr_status s ON s.pr_id = p.node_id WHERE p.node_id IN ({ph})
          UNION ALL
-         SELECT node_id, 0, gh_updated_at, NULL, state, 0, NULL, NULL, NULL, NULL, 1
+         SELECT node_id, 0, gh_updated_at, NULL, state, 0, NULL, NULL, NULL, NULL, 1, 1
          FROM gh_issue WHERE node_id IN ({ph})"
     );
     let mut stmt = conn.prepare(&sql)?;
@@ -363,6 +366,7 @@ fn mirror_keys(conn: &Connection, ids: &[String]) -> AppResult<HashMap<String, M
                 auto_merge_method: r.get(8)?,
                 ci_state: r.get(9)?,
                 has_closing: r.get::<_, i64>(10)? != 0,
+                has_latest_reviews: r.get::<_, i64>(11)? != 0,
             },
         ))
     })?;
@@ -390,6 +394,7 @@ pub fn needs_refetch(p: &Probe, m: Option<&MirrorKey>) -> bool {
     p.is_pr()
         && !p.cheap
         && (!m.has_closing
+            || !m.has_latest_reviews
             || m.head_sha != p.head_ref_oid
             || m.is_draft != p.is_draft
             || m.review_decision != p.review_decision
@@ -836,6 +841,7 @@ mod tests {
             auto_merge_method: None,
             ci_state: Some("SUCCESS".into()),
             has_closing: true,
+            has_latest_reviews: true,
         }
     }
 
@@ -865,6 +871,9 @@ mod tests {
                 k.ci_state = Some("PENDING".into())
             }),
             ("closing refs never stored", |k| k.has_closing = false),
+            ("latest reviews never stored", |k| {
+                k.has_latest_reviews = false
+            }),
         ];
         for (what, change) in cases {
             let mut k = pr_key();
@@ -884,6 +893,7 @@ mod tests {
         let stale_keys = MirrorKey {
             ci_state: Some("PENDING".into()),
             has_closing: false,
+            has_latest_reviews: false,
             ..pr_key()
         };
         assert!(!needs_refetch(&p, Some(&stale_keys)));
@@ -929,7 +939,8 @@ mod tests {
             "state": "OPEN", "updatedAt": "t1", "headRefOid": "h1", "reviewDecision": "APPROVED",
             "mergeStateStatus": "CLEAN", "repository": { "nameWithOwner": "acme/widget" },
             "commits": { "nodes": [ { "commit": { "statusCheckRollup": { "state": "SUCCESS" } } } ] },
-            "closingIssuesReferences": { "nodes": [] }
+            "closingIssuesReferences": { "nodes": [] },
+            "latestReviews": { "nodes": [] }
         }))
         .unwrap();
         mirror::store::upsert_node(&conn, &node, "now").unwrap();

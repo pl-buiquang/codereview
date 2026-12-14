@@ -873,6 +873,11 @@ export interface BoardMeta {
 }
 
 /** One board card (an issue or PR). Mirrors the backend `board_card` row. */
+export interface CardReviewer {
+  login: string;
+  state: "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED";
+}
+
 export interface BoardCard {
   id: string;
   type: "pr" | "issue";
@@ -901,6 +906,7 @@ export interface BoardCard {
   stack_position: number | null;
   viewer_can_update_branch: boolean;
   auto_merge: string | null; // SQUASH | MERGE | REBASE when auto-merge is enabled
+  reviewers: CardReviewer[];
   // Computed/enriched by board_list, flattened alongside the row above.
   lane: BoardLane | null;
   meta: BoardMeta[];

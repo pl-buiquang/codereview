@@ -36,6 +36,7 @@ function card(over: Partial<BoardCard>): BoardCard {
     stack_position: null,
     viewer_can_update_branch: false,
     auto_merge: null,
+    reviewers: [],
     lane: "submitted",
     meta: [],
     inherited_meta: [],

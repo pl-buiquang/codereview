@@ -39,6 +39,7 @@ fragment PrCore on PullRequest {
   repository { nameWithOwner }
   changedFiles additions deletions reviewDecision
   reviews(first: 1) { totalCount }
+  latestReviews(first: 20) { nodes { author { login avatarUrl } state } }
   comments(last: 1) { nodes { bodyText author { login } } }
   mergeable mergeStateStatus viewerCanUpdateBranch
   autoMergeRequest { mergeMethod enabledBy { login } }
@@ -218,6 +219,8 @@ pub struct Node {
     #[serde(default)]
     pub reviews: Option<TotalCount>,
     #[serde(default)]
+    pub latest_reviews: Option<LatestReviewConn>,
+    #[serde(default)]
     pub comments: CommentConn,
     #[serde(default)]
     pub mergeable: Option<String>,
@@ -235,6 +238,12 @@ pub struct Node {
     pub commits: Option<CommitConn>,
     #[serde(default)]
     pub closing_issues_references: Option<ClosingIssuesConn>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LatestReviewConn {
+    #[serde(default)]
+    pub nodes: Vec<gh::PrReviewer>,
 }
 
 impl Node {

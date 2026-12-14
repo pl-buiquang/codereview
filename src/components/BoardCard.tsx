@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { BoardCard as BoardCardT, BoardMeta, BoardMetaKind, AgentSession } from "../lib/types";
+import type { BoardCard as BoardCardT, BoardMeta, BoardMetaKind, AgentSession, CardReviewer } from "../lib/types";
 import { api, pickFile } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmDialog } from "../lib/confirm";
@@ -11,6 +11,7 @@ import { RepoName } from "./RepoName";
 import type { PrRef } from "./CiChecksPopover";
 import { AutoMergeBadge, CiBadge, CommentsBadge, MergeStateBadge, MergeableBadge, StackBadge } from "./InboxBadges";
 import { Icon } from "./icons";
+import { Tooltip } from "./Tooltip";
 import { AgentSessionItems, KebabMenu } from "./KebabMenu";
 import { RoutineLaunchModal } from "./routines/RoutineLaunchModal";
 import { cardContextKey, useActiveRoutineRuns } from "../lib/routines";
@@ -702,6 +703,7 @@ export function BoardCard({
           <CommentsBadge count={card.pending_threads} onClick={() => showConversations(card.id)} />
         </div>
       )}
+      {card.type === "pr" && card.reviewers.length > 0 && <ReviewersRow reviewers={card.reviewers} />}
 
       <div className="board-card-actions">
         {onOpenReview && (
@@ -847,5 +849,40 @@ export function BoardCard({
         />
       )}
     </div>
+  );
+}
+
+const REVIEW_ORDER: CardReviewer["state"][] = ["CHANGES_REQUESTED", "APPROVED", "COMMENTED"];
+const REVIEW_MARK: Record<CardReviewer["state"], { mark: string; label: string }> = {
+  APPROVED: { mark: "✓", label: "approved" },
+  CHANGES_REQUESTED: { mark: "✕", label: "requested changes" },
+  COMMENTED: { mark: "💬", label: "commented" },
+};
+
+export function ReviewersRow({ reviewers }: { reviewers: CardReviewer[] }) {
+  const sorted = [...reviewers].sort((a, b) => REVIEW_ORDER.indexOf(a.state) - REVIEW_ORDER.indexOf(b.state));
+  const item = (r: CardReviewer) => (
+    <span key={r.login} className={`board-card-reviewer review-${r.state.toLowerCase()}`}>
+      <span className="board-card-reviewer-mark">{REVIEW_MARK[r.state].mark}</span> {r.login}
+    </span>
+  );
+  const full = (
+    <div className="board-card-reviewers-tip">
+      {sorted.map((r) => (
+        <div key={r.login}>
+          {item(r)} <span className="muted">{REVIEW_MARK[r.state].label}</span>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <Tooltip
+      content={full}
+      className="board-card-reviewers"
+      variant="card"
+      when={(el) => el.scrollWidth > el.clientWidth}
+    >
+      {sorted.map(item)}
+    </Tooltip>
   );
 }

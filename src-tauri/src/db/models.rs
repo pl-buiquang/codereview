@@ -406,6 +406,44 @@ pub struct BoardCardRow {
     pub stack_position: Option<i64>,
     pub viewer_can_update_branch: bool,
     pub auto_merge: Option<String>,
+    pub reviewers: Vec<CardReviewer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CardReviewer {
+    pub login: String,
+    pub state: String,
+}
+
+fn card_reviewers(json: Option<String>, author: Option<&str>) -> Vec<CardReviewer> {
+    #[derive(Deserialize)]
+    struct Stored {
+        author: Option<StoredActor>,
+        state: String,
+    }
+    #[derive(Deserialize)]
+    struct StoredActor {
+        login: Option<String>,
+    }
+    let stored: Vec<Stored> = json
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default();
+    stored
+        .into_iter()
+        .filter(|r| {
+            matches!(
+                r.state.as_str(),
+                "APPROVED" | "CHANGES_REQUESTED" | "COMMENTED"
+            )
+        })
+        .filter_map(|r| {
+            let login = r.author?.login?;
+            (Some(login.as_str()) != author).then_some(CardReviewer {
+                login,
+                state: r.state,
+            })
+        })
+        .collect()
 }
 
 impl BoardCardRow {
@@ -438,6 +476,10 @@ impl BoardCardRow {
             stack_position: row.get("stack_position")?,
             viewer_can_update_branch: row.get::<_, i64>("viewer_can_update_branch")? != 0,
             auto_merge: row.get("auto_merge")?,
+            reviewers: card_reviewers(
+                row.get("latest_reviews_json")?,
+                row.get::<_, Option<String>>("author_login")?.as_deref(),
+            ),
         })
     }
 }

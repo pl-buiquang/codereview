@@ -46,7 +46,8 @@ pub(crate) const CARD_VIEW: &str = "(
         s.ci_state AS ci_status, s.mergeable, s.merge_state_status,
         s.stack_number, s.stack_position,
         COALESCE(s.viewer_can_update_branch, 0) AS viewer_can_update_branch,
-        s.auto_merge_method AS auto_merge
+        s.auto_merge_method AS auto_merge,
+        s.latest_reviews_json
     FROM board_card b
     LEFT JOIN gh_pr p ON p.node_id = b.id
     LEFT JOIN gh_issue i ON i.node_id = b.id
@@ -1130,6 +1131,53 @@ mod tests {
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].card.title, "(not synced yet)");
         assert_eq!(cards[0].card.repo, "");
+    }
+
+    #[test]
+    fn card_reviewers_come_from_the_synced_latest_reviews() {
+        let conn = open_memory();
+        let node = |reviews: Option<serde_json::Value>| -> Node {
+            let mut v = serde_json::json!({
+                "__typename": "PullRequest", "id": "PR_r", "number": 5, "title": "t", "url": "u",
+                "state": "OPEN", "updatedAt": "2024-01-01T00:00:00Z",
+                "author": { "login": "octo" },
+                "repository": { "nameWithOwner": "acme/widget" }
+            });
+            if let Some(r) = reviews {
+                v["latestReviews"] = r;
+            }
+            serde_json::from_value(v).unwrap()
+        };
+        let reviews = serde_json::json!({ "nodes": [
+            { "author": { "login": "alice" }, "state": "APPROVED" },
+            { "author": { "login": "bob" }, "state": "CHANGES_REQUESTED" },
+            { "author": { "login": "carol" }, "state": "COMMENTED" },
+            { "author": { "login": "dave" }, "state": "DISMISSED" },
+            { "author": { "login": "erin" }, "state": "PENDING" },
+            { "author": { "login": "octo" }, "state": "COMMENTED" },
+            { "author": null, "state": "APPROVED" }
+        ] });
+        track_node(&conn, &node(Some(reviews)), "now", true).unwrap();
+        let who = |conn: &Connection| -> Vec<(String, String)> {
+            card_row(conn, "PR_r")
+                .unwrap()
+                .reviewers
+                .into_iter()
+                .map(|r| (r.login, r.state))
+                .collect()
+        };
+        let expected = vec![
+            ("alice".to_string(), "APPROVED".to_string()),
+            ("bob".to_string(), "CHANGES_REQUESTED".to_string()),
+            ("carol".to_string(), "COMMENTED".to_string()),
+        ];
+        assert_eq!(who(&conn), expected);
+        mirror::store::upsert_node(&conn, &node(None), "later").unwrap();
+        assert_eq!(
+            who(&conn),
+            expected,
+            "a node without latestReviews keeps them"
+        );
     }
 
     #[test]

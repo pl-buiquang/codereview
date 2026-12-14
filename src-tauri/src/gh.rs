@@ -785,7 +785,7 @@ pub struct PrLabel {
     pub color: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PrReviewer {
     pub author: Option<PrActor>,
     pub state: String,

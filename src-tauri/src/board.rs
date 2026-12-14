@@ -233,6 +233,7 @@ mod tests {
             stack_position: None,
             viewer_can_update_branch: false,
             auto_merge: None,
+            reviewers: vec![],
         }
     }
 

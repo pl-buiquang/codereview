@@ -178,12 +178,17 @@ pub fn upsert_node(conn: &Connection, node: &Node, ts: &str) -> AppResult<()> {
         .as_ref()
         .and_then(|a| a.enabled_by.as_ref())
         .and_then(|a| a.login.clone());
+    let latest_reviews = node
+        .latest_reviews
+        .as_ref()
+        .map(|r| serde_json::to_string(&r.nodes))
+        .transpose()?;
     // The detail-only columns describe one head; a new head drops them.
     conn.execute(
         "INSERT INTO gh_pr_status (pr_id, head_sha, ci_state, mergeable, merge_state_status,
             viewer_can_update_branch, auto_merge_method, auto_merge_by, stack_number, stack_position,
-            fetched_at)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+            fetched_at, latest_reviews_json)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
          ON CONFLICT(pr_id) DO UPDATE SET
             checks_json = CASE WHEN gh_pr_status.head_sha IS excluded.head_sha
                                THEN gh_pr_status.checks_json END,
@@ -192,7 +197,8 @@ pub fn upsert_node(conn: &Connection, node: &Node, ts: &str) -> AppResult<()> {
             viewer_can_update_branch = excluded.viewer_can_update_branch,
             auto_merge_method = excluded.auto_merge_method, auto_merge_by = excluded.auto_merge_by,
             stack_number = excluded.stack_number, stack_position = excluded.stack_position,
-            fetched_at = excluded.fetched_at",
+            fetched_at = excluded.fetched_at,
+            latest_reviews_json = COALESCE(excluded.latest_reviews_json, gh_pr_status.latest_reviews_json)",
         params![
             node.id,
             node.head_ref_oid,
@@ -205,6 +211,7 @@ pub fn upsert_node(conn: &Connection, node: &Node, ts: &str) -> AppResult<()> {
             node.stack.as_ref().map(|s| s.number),
             node.stack_entry.as_ref().map(|s| s.position),
             ts,
+            latest_reviews,
         ],
     )?;
     Ok(())
