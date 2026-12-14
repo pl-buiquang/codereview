@@ -16,6 +16,7 @@ pub mod deep_link;
 mod definitions;
 mod diff_cache;
 pub mod error;
+pub mod explainer;
 pub mod export;
 pub mod gh;
 pub mod git;
@@ -334,6 +335,7 @@ pub fn run() {
             commands::routines::routine_settings,
             commands::routines::routine_set_settings,
             commands::image_diff::image_diff_status,
+            explainer::explainer_status,
             commands::image_diff::image_diff_manifest,
             commands::image_diff::image_diff_generate,
             commands::image_diff::image_diff_cancel,

@@ -18,7 +18,7 @@ use crate::routines::{context::repo_local_path, manager::routine_settings};
 use crate::{prompts, terminal};
 
 /// Newest `file` meta tagged `plan`: the plan the Plan routine (or the user) linked.
-fn linked_plan(meta: &[BoardMetaRow]) -> Option<&BoardMetaRow> {
+pub(crate) fn linked_plan(meta: &[BoardMetaRow]) -> Option<&BoardMetaRow> {
     meta.iter()
         .rev()
         .find(|m| m.kind == "file" && m.tag.as_deref() == Some("plan"))

@@ -2645,6 +2645,7 @@ pub fn delete_review_impl(conn: &Connection, review_id: i64) -> AppResult<()> {
     conn.execute("DELETE FROM review WHERE id = ?1", params![review_id])?;
     // The generated image diffs go with the review.
     crate::image_diff::forget_review(conn, review_id);
+    crate::explainer::forget_review(conn, review_id);
     Ok(())
 }
 

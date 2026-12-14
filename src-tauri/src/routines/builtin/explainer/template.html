@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="source" content="{{SOURCE_HREF}}">
+<meta name="generated" content="{{YYYY-MM-DD}}">
+<title>{{TITLE}} · explainer</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d2025; --muted: #6b7280; --line: #e3e3df;
+  --accent: #2563eb; --accent-soft: #dbe7fe;
+  --ok: #15803d; --ok-soft: #dcfce7; --warn: #b45309; --warn-soft: #fef3c7;
+  --danger: #b91c1c; --danger-soft: #fee2e2; --info: #6d28d9; --info-soft: #ede9fe;
+  --idle: #9ca3af; --idle-soft: #f3f4f6;
+  --radius: 10px; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --panel: #1a1d23; --ink: #e6e8eb; --muted: #9aa1ab; --line: #2c3038;
+    --accent: #60a5fa; --accent-soft: #1e3a5f;
+    --ok: #4ade80; --ok-soft: #14361f; --warn: #fbbf24; --warn-soft: #3d2e0a;
+    --danger: #f87171; --danger-soft: #3f1515; --info: #a78bfa; --info-soft: #2a2148;
+    --idle: #6b7280; --idle-soft: #23262d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+code { font-family: var(--mono); font-size: .86em; background: var(--idle-soft); padding: .05em .35em; border-radius: 4px; }
+a { color: var(--accent); }
+header.top { padding: 28px max(24px, calc(50% - 560px)) 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+header.top h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.3; }
+header.top .meta { color: var(--muted); font-size: 13px; display: flex; gap: 14px; flex-wrap: wrap; }
+nav.toc { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line); padding: 8px max(24px, calc(50% - 560px)); display: flex; gap: 18px; font-size: 13px; overflow-x: auto; }
+nav.toc a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+nav.toc a:hover { color: var(--ink); }
+main { max-width: 1120px; margin: 0 auto; padding: 8px 24px 80px; }
+section { padding-top: 34px; scroll-margin-top: 40px; }
+section > h2 { font-size: 19px; margin: 0 0 4px; }
+section > .lead { color: var(--muted); margin: 0 0 16px; }
+
+.tldr { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 14px 18px; font-size: 16px; }
+.tldr ul { margin: 0; padding-left: 20px; }
+.tldr li + li { margin-top: 4px; }
+
+.figure { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin: 0 0 22px; }
+.figure > h3 { margin: 0 0 12px; font-size: 16px; }
+.figure .mermaid { font-family: inherit; white-space: normal; background: none; display: flex; justify-content: center; overflow-x: auto; }
+.figure .mermaid svg { max-width: 100%; height: auto; }
+.figure figcaption, .figure .caption { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.figure figcaption strong { color: var(--ink); }
+details.refs { margin-top: 8px; font-size: 13px; color: var(--muted); }
+details.refs summary { cursor: pointer; }
+
+.compare { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.compare > div > .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+.figure > .compare + .compare, .figure > .compare + .wire-window, .figure > .wire-window + .compare { margin-top: 18px; }
+@media (max-width: 860px) { .compare { grid-template-columns: 1fr; } }
+
+.wire-window { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); position: relative; font-size: 13px; }
+.wire-window > .chrome { display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: var(--idle-soft); border-bottom: 1px solid var(--line); }
+.wire-window > .chrome i { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); display: inline-block; }
+.wire-window > .chrome .url { margin-left: 8px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.wire-window > .body { padding: 12px; display: grid; gap: 10px; min-height: 120px; }
+.wire-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.wire-title { font-weight: 600; font-size: 14px; }
+.wire-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.wire-row .grow { flex: 1; }
+.wire-btn { display: inline-block; padding: 3px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); font-size: 12px; }
+.wire-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.wire-btn.danger { color: var(--danger); border-color: var(--danger); }
+.wire-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; background: var(--idle-soft); color: var(--muted); }
+.wire-badge.ok { background: var(--ok-soft); color: var(--ok); }
+.wire-badge.warn { background: var(--warn-soft); color: var(--warn); }
+.wire-badge.danger { background: var(--danger-soft); color: var(--danger); }
+.wire-badge.info { background: var(--info-soft); color: var(--info); }
+.wire-input { flex: 1; min-width: 120px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--muted); font-size: 12px; }
+.wire-table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.wire-table th, .wire-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.wire-table th { color: var(--muted); font-weight: 500; }
+.wire-table tr.group td { background: var(--idle-soft); font-weight: 600; }
+.wire-window:has(.wire-modal-backdrop) > .body { min-height: 280px; }
+.wire-modal-backdrop { position: absolute; inset: 30px 0 0 0; background: rgb(0 0 0 / .35); display: grid; place-items: center; padding: 16px; }
+.wire-modal { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; width: min(380px, 100%); display: grid; gap: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / .25); }
+.wire-modal .actions { display: flex; justify-content: flex-end; gap: 6px; }
+.wire-note { position: relative; font-size: 12px; color: var(--info); background: var(--info-soft); border-radius: 6px; padding: 4px 8px; }
+.added { outline: 2px dashed var(--ok); outline-offset: 2px; position: relative; }
+.added::after { content: "new"; position: absolute; top: -9px; right: -6px; z-index: 1; pointer-events: none; font-size: 10px; background: var(--ok); color: #fff; padding: 0 5px; border-radius: 4px; }
+.changed { outline: 2px dashed var(--warn); outline-offset: 2px; }
+.removed { opacity: .55; text-decoration: line-through; outline: 2px dashed var(--danger); outline-offset: 2px; }
+
+.mermaid .node.new, .mermaid .node.changed, .mermaid .node.removed, .mermaid .cluster.new, .mermaid .cluster.changed { outline: none; opacity: 1; text-decoration: none; }
+.mermaid .node.new > :is(rect, polygon, circle, path), .mermaid .cluster.new > rect { fill: var(--ok-soft) !important; stroke: var(--ok) !important; stroke-width: 2px !important; }
+.mermaid .node.changed > :is(rect, polygon, circle, path), .mermaid .cluster.changed > rect { fill: var(--warn-soft) !important; stroke: var(--warn) !important; stroke-width: 2px !important; }
+.mermaid .node.removed > :is(rect, polygon, circle, path) { fill: var(--danger-soft) !important; stroke: var(--danger) !important; stroke-width: 2px !important; stroke-dasharray: 5 3; }
+.mermaid .node.ctx > :is(rect, polygon, circle, path) { fill: var(--idle-soft) !important; stroke: var(--line) !important; }
+.mermaid .node.new .nodeLabel, .mermaid .node.changed .nodeLabel, .mermaid .cluster.new .nodeLabel, .mermaid .cluster.changed .nodeLabel { font-weight: 600; color: var(--ink) !important; }
+.mermaid .node.removed .nodeLabel { text-decoration: line-through; color: var(--danger) !important; }
+.mermaid .node.ctx .nodeLabel { color: var(--muted) !important; }
+.mermaid .flowchart-link.edge-thickness-thick { stroke: var(--ok) !important; }
+.legend { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.legend .chip { display: inline-flex; align-items: center; gap: 5px; outline: none; opacity: 1; text-decoration: none; }
+.legend .chip::before { content: ""; width: 14px; height: 10px; border-radius: 3px; border: 2px solid var(--idle); background: var(--idle-soft); }
+.legend .chip.new::before { border-color: var(--ok); background: var(--ok-soft); }
+.legend .chip.changed::before { border-color: var(--warn); background: var(--warn-soft); }
+.legend .chip.removed::before { border-color: var(--danger); background: var(--danger-soft); border-style: dashed; }
+.legend .chip.ctx::before { border-color: var(--line); }
+.legend .chip.path::before { height: 0; border-width: 2px 0 0; border-color: var(--ok); border-radius: 0; background: none; }
+
+.stepper .stage { display: flex; align-items: center; justify-content: center; gap: 0; flex-wrap: wrap; padding: 22px 8px; }
+.stepper .node { min-width: 118px; text-align: center; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--idle); background: var(--idle-soft); transition: all .35s ease; }
+.stepper .node .name { font-weight: 600; }
+.stepper .node .state { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.stepper .arrow { width: 46px; height: 2px; background: var(--line); position: relative; margin: 0 4px; }
+.stepper .arrow::after { content: ""; position: absolute; right: -2px; top: -4px; border: 5px solid transparent; border-left-color: var(--line); }
+.stepper .vstack { display: grid; gap: 10px; }
+.stepper .s-pending { border-color: var(--idle); background: var(--idle-soft); }
+.stepper .s-ready, .stepper .s-running, .stepper .s-waiting { border-color: var(--accent); background: var(--accent-soft); }
+.stepper .s-done, .stepper .s-ok { border-color: var(--ok); background: var(--ok-soft); }
+.stepper .s-held { border-color: var(--warn); background: var(--warn-soft); border-style: dashed; }
+.stepper .s-stale, .stepper .s-warn { border-color: var(--warn); background: var(--warn-soft); }
+.stepper .s-failed, .stepper .s-danger { border-color: var(--danger); background: var(--danger-soft); }
+.stepper .s-forced { border-color: var(--info); background: var(--info-soft); }
+.stepper .s-skipped { opacity: .55; border-style: dotted; }
+.stepper .s-focus { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); transform: translateY(-2px); }
+.stepper .controls { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.stepper .controls button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+.stepper .controls .count { color: var(--muted); font-size: 13px; font-family: var(--mono); }
+.stepper .frame-caption { min-height: 2.6em; margin-top: 10px; font-size: 14px; }
+
+.changes { display: grid; gap: 8px; }
+.change { display: grid; grid-template-columns: 220px 1fr; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+.change .where { font-weight: 600; }
+.change .where small { display: block; font-weight: 400; color: var(--muted); font-family: var(--mono); font-size: 11px; word-break: break-all; }
+.change .kind { font-size: 11px; padding: 0 6px; border-radius: 4px; margin-left: 6px; vertical-align: middle; }
+.kind.new { background: var(--ok-soft); color: var(--ok); }
+.kind.edit { background: var(--warn-soft); color: var(--warn); }
+.kind.surface { background: var(--info-soft); color: var(--info); }
+@media (max-width: 760px) { .change { grid-template-columns: 1fr; } }
+
+ol.timeline { list-style: none; margin: 0; padding: 0 0 0 22px; border-left: 2px solid var(--line); }
+ol.timeline li { position: relative; padding: 0 0 16px 14px; counter-increment: step; }
+ol.timeline li::before { content: counter(step); position: absolute; left: -35px; top: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--panel); border: 2px solid var(--accent); color: var(--accent); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+ol.timeline .commit { font-family: var(--mono); font-size: 13px; font-weight: 600; }
+ol.timeline .what { color: var(--muted); font-size: 14px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--warn); border-radius: var(--radius); padding: 12px 14px; }
+.card.question { border-top-color: var(--info); }
+.card.surface { border-top-color: var(--accent); }
+.card h4 { margin: 0 0 4px; font-size: 14px; }
+.card p { margin: 0; font-size: 14px; color: var(--muted); }
+.card .default { margin-top: 8px; font-size: 13px; color: var(--ink); }
+.card .default::before { content: "Default → "; color: var(--info); font-weight: 600; }
+
+footer.links { max-width: 1120px; margin: 0 auto; padding: 0 24px 40px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <h1>{{TITLE}}</h1>
+  <div class="meta">
+    <span>{{SOURCE_KIND}}: <a href="{{SOURCE_HREF}}">{{SOURCE_NAME}}</a></span>
+    <span><a href="{{LINKED_URL}}">{{repo#n}}</a></span>
+    <span>Status: {{STATUS}}</span>
+    <span>Explainer generated {{YYYY-MM-DD}}</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#tldr">TL;DR</a>
+  <a href="#picture">Big picture</a>
+  <a href="#how">How it works</a>
+  <a href="#changes">What changes</a>
+  <a href="#steps">{{STEPS_TITLE}}</a>
+  <a href="#risks">{{RISKS_TITLE}}</a>
+</nav>
+
+<main>
+
+<section id="tldr">
+  <h2>TL;DR</h2>
+  <div class="tldr">
+    <ul>
+      <li>{{Problem, one line}}</li>
+      <li>{{The idea, one line}}</li>
+      <li>{{What the user/operator sees afterwards, one line}}</li>
+    </ul>
+  </div>
+</section>
+
+<section id="picture">
+  <h2>Big picture</h2>
+  <p class="lead">{{One sentence: what moves from before to after.}}</p>
+  <figure class="figure">
+    <div class="compare">
+      <div><div class="label">Before</div><pre class="mermaid">
+flowchart LR
+  A[Today]:::ctx --> B[Old step]:::removed
+      </pre></div>
+      <div><div class="label">After</div><pre class="mermaid">
+flowchart LR
+  A[Today]:::ctx ==> N[New step]:::new
+  N ==> C[Reworked step]:::changed
+      </pre></div>
+    </div>
+    <div class="legend"><span class="chip new">new</span><span class="chip changed">changed</span><span class="chip removed">removed</span><span class="chip ctx">unchanged</span><span class="chip path">new path</span></div>
+    <figcaption><strong>Notice:</strong> {{what to look at}}</figcaption>
+  </figure>
+</section>
+
+<section id="how">
+  <h2>How it works</h2>
+  <p class="lead">{{One sentence framing the 2–4 figures below.}}</p>
+
+  <figure class="figure">
+    <h3>{{Figure title}}</h3>
+    <pre class="mermaid">
+stateDiagram-v2
+  [*] --> pending
+  pending --> held
+  held --> done
+  pending --> done
+  class held new
+    </pre>
+    <div class="legend"><span class="chip new">new</span></div>
+    <figcaption><strong>Notice:</strong> {{what to look at}}</figcaption>
+    <details class="refs"><summary>Code refs</summary><code>{{file:line}}</code></details>
+  </figure>
+
+  <figure class="figure">
+    <h3>{{Sequence title}}</h3>
+    <pre class="mermaid">
+sequenceDiagram
+  participant U as Operator
+  participant A as API
+  U->>A: existing call
+  rect rgba(34,197,94,.14)
+  A->>A: new step
+  end
+  rect rgba(245,158,11,.16)
+  A-->>U: reworked reply
+  end
+    </pre>
+    <div class="legend"><span class="chip new">new</span><span class="chip changed">changed</span></div>
+    <figcaption><strong>Notice:</strong> {{what to look at}}</figcaption>
+  </figure>
+
+  <figure class="figure stepper">
+    <h3>{{Walkthrough title}}</h3>
+    <div class="stage">
+      <div class="node" data-id="a"><div class="name">a</div><div class="state"></div></div>
+      <div class="arrow"></div>
+      <div class="node" data-id="b"><div class="name">b</div><div class="state"></div></div>
+    </div>
+    <script type="application/json" class="frames">
+    [
+      {"caption": "{{frame 1}}", "nodes": {"a": "pending", "b": "pending"}},
+      {"caption": "{{frame 2}}", "nodes": {"a": "done", "b": "ready focus"}}
+    ]
+    </script>
+    <div class="frame-caption"></div>
+    <div class="controls"><button data-act="prev">◀ Prev</button><button data-act="play">▶ Play</button><button data-act="next">Next ▶</button><span class="count"></span></div>
+  </figure>
+
+  <figure class="figure">
+    <h3>{{Screen name}}</h3>
+    <div class="compare">
+      <div><div class="label">Before</div>
+        <div class="wire-window"><div class="chrome"><i></i><i></i><i></i><span class="url">/path</span></div>
+          <div class="body"><div class="wire-bar"><span class="wire-title">Title</span><span class="wire-btn">Action</span></div></div>
+        </div>
+      </div>
+      <div><div class="label">After</div>
+        <div class="wire-window"><div class="chrome"><i></i><i></i><i></i><span class="url">/path</span></div>
+          <div class="body"><div class="wire-bar"><span class="wire-title">Title</span><span><span class="wire-btn">Action</span> <span class="wire-btn primary added">New</span></span></div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption><strong>Notice:</strong> {{what to look at}}</figcaption>
+  </figure>
+</section>
+
+<section id="changes">
+  <h2>What changes</h2>
+  <p class="lead">Each part of the system the {{source}} touches, in plain words.</p>
+  <div class="changes">
+    <div class="change">
+      <div class="where">{{Component}} <span class="kind edit">edit</span><small>{{path/to/file.py}}</small></div>
+      <div>{{What changes and why, one or two sentences.}}</div>
+    </div>
+  </div>
+</section>
+
+<section id="steps">
+  <h2>{{STEPS_TITLE}}</h2>
+  <p class="lead">{{One sentence on how the list is ordered.}}</p>
+  <ol class="timeline">
+    <li><div class="commit">{{feat(scope): header}}</div><div class="what">{{What lands and how it is checked.}}</div></li>
+  </ol>
+</section>
+
+<section id="risks">
+  <h2>{{RISKS_TITLE}}</h2>
+  <div class="cards">
+    <div class="card surface"><h4>New public surface</h4><p>{{routes, columns, events}}</p></div>
+    <div class="card"><h4>{{Where to look first (PR only)}}</h4><ul><li><code>{{path:line}}</code> {{why}}</li></ul></div>
+    <div class="card"><h4>{{Risk}}</h4><p>{{Why it matters}}</p></div>
+    <div class="card question"><h4>{{Question?}}</h4><p>{{Context}}</p><div class="default">{{default answer}}</div></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="links">
+  Generated from <a href="{{SOURCE_HREF}}">{{SOURCE_NAME}}</a>. The {{source}} is the source of truth; this page is a picture of it.
+</footer>
+
+<script type="module">
+import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+mermaid.initialize({ startOnLoad: false, theme: dark ? "dark" : "neutral", securityLevel: "loose", fontFamily: getComputedStyle(document.body).fontFamily, flowchart: { curve: "basis" } });
+try { await mermaid.run({ querySelector: ".mermaid" }); }
+catch (e) { console.error("mermaid:", e?.message ?? e); }
+document.documentElement.dataset.mermaid = "done";
+</script>
+<script>
+for (const fig of document.querySelectorAll(".stepper")) {
+  const frames = JSON.parse(fig.querySelector("script.frames").textContent);
+  const caption = fig.querySelector(".frame-caption");
+  const count = fig.querySelector(".count");
+  const playBtn = fig.querySelector('[data-act="play"]');
+  let i = 0, timer = null;
+  const show = (n) => {
+    i = (n + frames.length) % frames.length;
+    const f = frames[i];
+    for (const el of fig.querySelectorAll("[data-id]")) {
+      const v = f.nodes?.[el.dataset.id];
+      if (v === undefined) continue;
+      el.className = el.className.split(" ").filter((c) => !c.startsWith("s-")).join(" ");
+      for (const s of v.split(" ")) el.classList.add("s-" + s);
+      const st = el.querySelector(".state");
+      if (st) st.textContent = v.split(" ").filter((s) => s !== "focus").join(" ");
+    }
+    caption.innerHTML = f.caption;
+    count.textContent = `${i + 1} / ${frames.length}`;
+  };
+  const stop = () => { clearInterval(timer); timer = null; playBtn.textContent = "▶ Play"; };
+  fig.querySelector('[data-act="prev"]').onclick = () => { stop(); show(i - 1); };
+  fig.querySelector('[data-act="next"]').onclick = () => { stop(); show(i + 1); };
+  playBtn.onclick = () => {
+    if (timer) return stop();
+    playBtn.textContent = "❚❚ Pause";
+    timer = setInterval(() => { if (i === frames.length - 1) stop(); else show(i + 1); }, 2200);
+  };
+  show(0);
+}
+</script>
+</body>
+</html>

@@ -400,6 +400,37 @@ const IMAGE_DIFF_REPORT_TOOLS: &[&str] = &["Read", "Glob", "Bash(cr:*)", "Bash(l
 
 pub const IMAGE_DIFF_REPORT_KEY: &str = "image_diff_report";
 
+const PR_EXPLAINER_SYSTEM: &str = concat!(
+    include_str!("builtin/explainer/pr.md"),
+    "\n",
+    include_str!("builtin/explainer/rules.md"),
+);
+
+const PLAN_EXPLAINER_SYSTEM: &str = concat!(
+    include_str!("builtin/explainer/plan.md"),
+    "\n",
+    include_str!("builtin/explainer/rules.md"),
+);
+
+/// What both explainers read with; the handler grants the page, the check and its install.
+const EXPLAINER_TOOLS: &[&str] = &[
+    "Read",
+    "Glob",
+    "Grep",
+    "Bash(gh pr view:*)",
+    "Bash(gh pr diff:*)",
+    "Bash(gh issue view:*)",
+    "Bash(gh api:*)",
+    "Bash(git log:*)",
+    "Bash(git show:*)",
+    "Bash(git diff:*)",
+    "Bash(git merge-base:*)",
+    "Bash(git fetch:*)",
+    "Bash(cr --json board show:*)",
+    "Bash(jq:*)",
+    "Bash(ls:*)",
+];
+
 const fn ai_review(
     key: &'static str,
     name: &'static str,
@@ -547,6 +578,37 @@ pub const DEFAULTS: &[Defaults] = &[
         extra_args: &[],
         timeout_min: 30,
         handler: Some("image_diff_report"),
+    },
+    Defaults {
+        key: crate::explainer::PR_HANDLER,
+        name: "PR explainer",
+        description: "Draw a PR, or a local review's diff, as one visual HTML page for a reviewer: TL;DR, before/after picture, diagrams, wireframes, change map, commits and a review guide. Viewed in the review (PR explainer) and linked on the PR card.",
+        context_type: "diff",
+        prompt_template: "Write the PR explainer, following the routine instructions.",
+        system_prompt: PR_EXPLAINER_SYSTEM,
+        system_prompt_mode: "append",
+        needs_worktree: false,
+        // Explicit so the user's own settings never leak in; the page is granted by the handler.
+        permission_mode: "default",
+        allowed_tools: EXPLAINER_TOOLS,
+        extra_args: &[],
+        timeout_min: 30,
+        handler: Some(crate::explainer::PR_HANDLER),
+    },
+    Defaults {
+        key: crate::explainer::PLAN_HANDLER,
+        name: "Plan explainer",
+        description: "Draw the issue's linked plan as one visual HTML page: TL;DR, before/after picture, diagrams, wireframes, change map, steps and risks. Linked on the issue card as Explainer.",
+        context_type: "issue",
+        prompt_template: "Write the plan explainer for issue {{repo}}#{{number}}, following the routine instructions.",
+        system_prompt: PLAN_EXPLAINER_SYSTEM,
+        system_prompt_mode: "append",
+        needs_worktree: false,
+        permission_mode: "default",
+        allowed_tools: EXPLAINER_TOOLS,
+        extra_args: &[],
+        timeout_min: 30,
+        handler: Some(crate::explainer::PLAN_HANDLER),
     },
     ai_review("ai_review_explain", "Explain changes", "Headless `/local-review --explain`: one explanatory comment per change. A reading aid, not a review; never touches the focus.", "/local-review {{review_id}} --explain", crate::commands::ai_review::TOOLS),
     ai_review("ai_review_normal", "AI review", "Headless `/local-review --depth normal`: Standards + Spec critique and static test coverage. Findings get a severity, replace the previous run's and raise focus tiers.", "/local-review {{review_id}} --depth normal", crate::commands::ai_review::TOOLS),
@@ -1267,8 +1329,10 @@ mod tests {
             "stack",
             "reply_review_id",
         ];
+        // The explainers quote the page template's own `{{…}}`: covered by the handler tests.
         for d in DEFAULTS.iter().filter(|d| {
-            d.context_type == "issue" || d.key == BABYSIT_KEY || d.key == ADDRESS_PR_COMMENTS_KEY
+            (d.context_type == "issue" || d.key == BABYSIT_KEY || d.key == ADDRESS_PR_COMMENTS_KEY)
+                && d.key != crate::explainer::PLAN_HANDLER
         }) {
             for text in [d.system_prompt, d.prompt_template] {
                 for part in text.split("{{").skip(1) {

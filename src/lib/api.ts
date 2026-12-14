@@ -74,6 +74,7 @@ import type {
   ImageDiffManifest,
   ImageDiffReport,
   ImageDiffStatus,
+  ExplainerStatus,
   ImportCommentsResult,
   RepoSyncState,
   Repository,
@@ -164,6 +165,7 @@ export const api = {
 
   // Image diffs (PNG/JPEG/SVG before/after/diff, generated in the background)
   imageDiffStatus: (reviewId: number) => invoke<ImageDiffStatus>("image_diff_status", { reviewId }),
+  explainerStatus: (reviewId: number) => invoke<ExplainerStatus>("explainer_status", { reviewId }),
   imageDiffManifest: (reviewId: number) => invoke<ImageDiffManifest | null>("image_diff_manifest", { reviewId }),
   imageDiffGenerate: (reviewId: number) => invoke<void>("image_diff_generate", { reviewId }),
   imageDiffCancel: (reviewId: number) => invoke<void>("image_diff_cancel", { reviewId }),

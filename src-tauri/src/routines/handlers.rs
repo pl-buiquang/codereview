@@ -19,6 +19,7 @@ use crate::commands::focus::{begin_generation, finish_generation, review_local_p
 use crate::commands::{board, board::board_list_impl, overview, review, review::ensure_draft};
 use crate::db::{Db, DbPath};
 use crate::error::{AppError, AppResult};
+use crate::explainer::{self, Sidecar, Source};
 use crate::image_diff::{report, store};
 use crate::run_usage::{RunTag, RunUsage};
 
@@ -72,6 +73,383 @@ fn emit_report(app: &AppHandle, review_id: i64, status: &'static str, error: Opt
             error,
         },
     );
+}
+
+#[derive(Clone, Serialize)]
+struct ExplainerUpdated {
+    kind: &'static str,
+    review_id: Option<i64>,
+    card_id: Option<String>,
+    status: &'static str,
+    error: Option<String>,
+    path: Option<String>,
+}
+
+fn explainer_kind(routine: &Routine) -> &'static str {
+    if routine.handler.as_deref() == Some(explainer::PLAN_HANDLER) {
+        "plan"
+    } else {
+        "pr"
+    }
+}
+
+fn emit_explainer(
+    app: &AppHandle,
+    kind: &'static str,
+    ctx: &ContextRef,
+    status: &'static str,
+    error: Option<String>,
+    path: Option<String>,
+) {
+    let (review_id, card_id) = match ctx.kind.as_str() {
+        "review" => (review_id(ctx).ok(), None),
+        _ => (None, Some(ctx.id.clone())),
+    };
+    let _ = app.emit(
+        explainer::EVENT,
+        ExplainerUpdated {
+            kind,
+            review_id,
+            card_id,
+            status,
+            error,
+            path,
+        },
+    );
+}
+
+/// What an explainer run writes, kept from `prepare` to `finish`.
+struct PendingExplainer {
+    html: PathBuf,
+    head_sha: Option<String>,
+    /// The card the page is linked on; `None` for a local review. A review of a GitHub PR
+    /// resolves (and tracks) its PR card when the run ends.
+    card_id: Option<String>,
+    pr_ref: Option<String>,
+    started: std::time::SystemTime,
+}
+
+static EXPLAINERS: Mutex<Option<HashMap<i64, PendingExplainer>>> = Mutex::new(None);
+
+/// The plan file linked to an issue card.
+fn linked_plan_path(conn: &Connection, card_id: &str) -> AppResult<PathBuf> {
+    let meta = board::board_meta_list_impl(conn, card_id)?;
+    let plan = crate::commands::issue_session::linked_plan(&meta).ok_or_else(|| {
+        AppError::Other("no plan is linked to this issue: run Plan issue first".into())
+    })?;
+    let path = PathBuf::from(crate::commands::repo::expand_home(&plan.value));
+    if !path.is_file() {
+        return Err(AppError::Other(format!(
+            "the linked plan {} does not exist",
+            path.display()
+        )));
+    }
+    Ok(path)
+}
+
+/// Link a page on a card once: a `file` meta with this path is never added twice.
+fn link_explainer(
+    conn: &Connection,
+    card_id: &str,
+    path: &str,
+    tag: &str,
+    label: &str,
+) -> AppResult<()> {
+    if board::board_meta_list_impl(conn, card_id)?
+        .iter()
+        .any(|m| m.kind == "file" && m.value == path)
+    {
+        return Ok(());
+    }
+    board::board_meta_add_impl(conn, card_id, "file", path, Some(tag), Some(label), None)?;
+    Ok(())
+}
+
+fn explainer_root() -> AppResult<PathBuf> {
+    let root = explainer::root()?;
+    std::fs::create_dir_all(&root)?;
+    Ok(root.canonicalize()?)
+}
+
+fn existing_dir(path: Option<String>) -> Option<PathBuf> {
+    path.map(PathBuf::from).filter(|p| p.is_dir())
+}
+
+/// How a PR explainer run reads its diff.
+fn diff_source(
+    source: &Source,
+    clone: Option<&std::path::Path>,
+    local: Option<(&str, &str, &str, &str)>,
+) -> String {
+    match (source, local) {
+        (
+            Source::Pr {
+                owner,
+                name,
+                number,
+            },
+            _,
+        ) => {
+            let repo = format!("{owner}/{name}");
+            let files = match clone {
+                Some(c) => format!(
+                    "Full files: your working directory is the clone `{}`. Run `git fetch origin pull/{number}/head`, \
+                     then `git show <headRefOid>:<path>` (the sha, never `FETCH_HEAD`), leaving the checkout as it is. \
+                     For a diff `gh pr diff` refuses: `git diff $(git merge-base origin/<baseRefName> <headRefOid>) <headRefOid>`.",
+                    c.display()
+                ),
+                None => format!(
+                    "No clone is linked: read full files with `gh api repos/{repo}/contents/<path>?ref=<headRefName>`."
+                ),
+            };
+            format!(
+                "The source is GitHub PR {repo}#{number} (https://github.com/{repo}/pull/{number}).\n\n\
+                 ```sh\n\
+                 gh pr view {number} -R {repo} --json title,body,author,isDraft,state,baseRefName,headRefName,headRefOid,additions,deletions,files,commits,closingIssuesReferences\n\
+                 gh pr diff {number} -R {repo}\n\
+                 ```\n\n\
+                 `gh pr diff` refuses PRs above 300 files (HTTP 406). {files}"
+            )
+        }
+        (_, Some((base_ref, base, head_ref, head))) => format!(
+            "The source is a local diff reviewed as a virtual PR, in the clone `{}` (your working directory): \
+             base `{base_ref}` at `{base}`, head `{head_ref}` at `{head}`.\n\n\
+             ```sh\n\
+             git diff --shortstat {base}...{head}\n\
+             git diff {base}...{head}\n\
+             git log --no-merges --format=%s {base}..{head}\n\
+             git show {head}:<path>\n\
+             ```",
+            clone.map(|c| c.display().to_string()).unwrap_or_default()
+        ),
+        _ => String::new(),
+    }
+}
+
+/// The page, the head it explains, its card and its run directory, for a PR explainer run.
+fn prepare_pr_explainer(app: &AppHandle, run: &RoutineRun) -> AppResult<(Prep, PendingExplainer)> {
+    let db = app.state::<Db>();
+    let stem = explainer::db_stem(&app.state::<DbPath>().0);
+    let root = explainer_root()?;
+    let card_coords = match run.context.kind.as_str() {
+        "pr" => Some(board::pr_card_coords(&db, &run.context.id)?),
+        _ => None,
+    };
+    let conn = db.0.lock().unwrap();
+    let (source, review, card_id) = match card_coords {
+        Some((owner, name, number)) => (
+            Source::Pr {
+                owner,
+                name,
+                number,
+            },
+            None,
+            Some(run.context.id.clone()),
+        ),
+        None => {
+            let id = review_id(&run.context)?;
+            (explainer::review_source(&conn, &stem, id)?, Some(id), None)
+        }
+    };
+    let head = explainer::current_head(&conn, &source, review);
+    let (text, clone, pr_ref) = match &source {
+        Source::Pr {
+            owner,
+            name,
+            number,
+        } => {
+            let clone = existing_dir(super::context::repo_local_path(
+                &conn,
+                &format!("{owner}/{name}"),
+            ));
+            (
+                diff_source(&source, clone.as_deref(), None),
+                clone,
+                Some(format!("{owner}/{name}#{number}")),
+            )
+        }
+        _ => {
+            let detail = review::load_detail(&conn, review.unwrap_or_default())?;
+            let clone = existing_dir(detail.local_path.clone()).ok_or_else(|| {
+                AppError::Other(
+                    "a local review needs its repository's clone: link it in Repositories".into(),
+                )
+            })?;
+            let base = detail
+                .review
+                .base_sha
+                .clone()
+                .unwrap_or_else(|| detail.target.base_ref.clone());
+            let head = detail
+                .review
+                .head_sha
+                .clone()
+                .unwrap_or_else(|| detail.target.head_ref.clone());
+            let text = diff_source(
+                &source,
+                Some(&clone),
+                Some((
+                    &detail.target.base_ref,
+                    &base,
+                    &detail.target.head_ref,
+                    &head,
+                )),
+            );
+            (text, Some(clone), None)
+        }
+    };
+    drop(conn);
+    let html = source.html(&root);
+    let prep = explainer_prep(
+        &root,
+        &source,
+        vec![("diff_source".into(), text)],
+        clone,
+        vec![],
+    )?;
+    Ok((
+        prep,
+        PendingExplainer {
+            html,
+            head_sha: head,
+            card_id,
+            pr_ref,
+            started: std::time::SystemTime::now(),
+        },
+    ))
+}
+
+fn prepare_plan_explainer(
+    app: &AppHandle,
+    run: &RoutineRun,
+) -> AppResult<(Prep, PendingExplainer)> {
+    let db = app.state::<Db>();
+    let root = explainer_root()?;
+    let conn = db.0.lock().unwrap();
+    let card = board::card_row(&conn, &run.context.id)?;
+    let plan = linked_plan_path(&conn, &card.id)?;
+    let clone = existing_dir(super::context::repo_local_path(&conn, &card.repo));
+    drop(conn);
+    let stem = plan
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "plan".into());
+    let source = Source::Plan {
+        repo: card.repo.clone(),
+        stem,
+    };
+    let plan = plan.canonicalize()?;
+    let plan_dir = plan.parent().map(PathBuf::from).into_iter().collect();
+    let prep = explainer_prep(
+        &root,
+        &source,
+        vec![("plan_path".into(), plan.display().to_string())],
+        clone,
+        plan_dir,
+    )?;
+    Ok((
+        prep,
+        PendingExplainer {
+            html: source.html(&root),
+            head_sha: None,
+            card_id: Some(card.id),
+            pr_ref: None,
+            started: std::time::SystemTime::now(),
+        },
+    ))
+}
+
+/// The run directory shared by both explainers: the page is the only writable file.
+fn explainer_prep(
+    root: &std::path::Path,
+    source: &Source,
+    vars: Vec<(String, String)>,
+    cwd: Option<PathBuf>,
+    extra_dirs: Vec<PathBuf>,
+) -> AppResult<Prep> {
+    let assets = explainer::ensure_assets(root)?;
+    let html = source.html(root);
+    if let Some(parent) = html.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let shots = source.shots(root);
+    let _ = std::fs::remove_dir_all(&shots);
+    std::fs::create_dir_all(&shots)?;
+    let mut prep = Prep {
+        vars,
+        cwd,
+        ..Prep::default()
+    };
+    prep.vars.extend([
+        ("output".into(), html.display().to_string()),
+        ("assets".into(), assets.display().to_string()),
+        ("shots".into(), shots.display().to_string()),
+    ]);
+    let a = assets.display();
+    prep.extra_tools.extend([
+        format!("Edit(/{})", html.display()),
+        format!("Bash(npm install --prefix {a}:*)"),
+        format!("Bash(npx --prefix {a} playwright install chromium:*)"),
+        format!("Bash(node {a}/check.mjs:*)"),
+    ]);
+    prep.extra_dirs.push(root.to_path_buf());
+    prep.extra_dirs.extend(extra_dirs);
+    Ok(prep)
+}
+
+fn finish_explainer(
+    app: &AppHandle,
+    routine: &Routine,
+    run: &RoutineRun,
+    outcome: Result<(), String>,
+) {
+    let kind = explainer_kind(routine);
+    let pending = EXPLAINERS
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|m| m.remove(&run.id));
+    let result = outcome.and_then(|()| {
+        let p = pending.ok_or_else(|| "the run was never prepared".to_string())?;
+        let written = std::fs::metadata(&p.html)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t >= p.started);
+        if !written {
+            return Err("the run ended without writing the page".into());
+        }
+        explainer::write_sidecar(
+            &p.html,
+            &Sidecar {
+                head_sha: p.head_sha.clone(),
+                generated_at: crate::clock::now_rfc3339(),
+                run_id: run.id,
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let path = p.html.display().to_string();
+        let db = app.state::<Db>();
+        let card = match (&p.card_id, &p.pr_ref) {
+            (Some(id), _) => Some(id.clone()),
+            (None, Some(pr)) => board::resolve_or_track_card_id(&db, pr, true)
+                .map_err(|e| log::warn!(target: "routines", "run {}: tracking {pr}: {e}", run.id))
+                .ok(),
+            _ => None,
+        };
+        if let Some(card) = card {
+            let (tag, label) = match kind {
+                "plan" => ("explainer", "Explainer"),
+                _ => ("pr-explainer", "PR explainer"),
+            };
+            if let Err(e) = link_explainer(&db.0.lock().unwrap(), &card, &path, tag, label) {
+                log::warn!(target: "routines", "run {}: linking the explainer: {e}", run.id);
+            }
+        }
+        Ok(path)
+    });
+    match result {
+        Ok(path) => emit_explainer(app, kind, &run.context, "done", None, Some(path)),
+        Err(e) => emit_explainer(app, kind, &run.context, "failed", Some(e), None),
+    }
 }
 
 /// Open-card ids each overview run was generated from, until the run ends.
@@ -151,6 +529,12 @@ pub fn usage_tag(routine: &Routine, run: &RoutineRun, harness: &'static str) -> 
         Some("focus") => RunTag::new("focus"),
         Some("ai_review") => RunTag::new("ai_review").variant(layer(routine)),
         Some("image_diff_report") => RunTag::new("image_diff_report").label("Image diff report"),
+        Some(explainer::PR_HANDLER) => {
+            RunTag::new("pr_explainer").label(format!("PR explainer · {}", run.context_label))
+        }
+        Some(explainer::PLAN_HANDLER) => {
+            RunTag::new("plan_explainer").label(format!("Plan explainer · {}", run.context_label))
+        }
         _ => {
             return RunTag::new("routine")
                 .variant(routine.key.clone())
@@ -235,6 +619,22 @@ pub fn pre_launch(
             }
             emit_report(app, id, "running", None);
         }
+        Some(explainer::PR_HANDLER) => {
+            if ctx.kind == "review" {
+                let detail = review::load_detail(&db.0.lock().unwrap(), review_id(ctx)?)?;
+                if detail.target.kind != "github_pr" && existing_dir(detail.local_path).is_none() {
+                    return Err(AppError::Other(
+                        "a local review needs its repository's clone: link it in Repositories"
+                            .into(),
+                    ));
+                }
+            }
+            emit_explainer(app, "pr", ctx, "running", None, None);
+        }
+        Some(explainer::PLAN_HANDLER) => {
+            linked_plan_path(&db.0.lock().unwrap(), &ctx.id)?;
+            emit_explainer(app, "plan", ctx, "running", None, None);
+        }
         _ => {}
     }
     Ok(())
@@ -246,6 +646,14 @@ fn image_diff_dir(app: &AppHandle, review_id: i64) -> PathBuf {
 
 /// The launch failed after `pre_launch` succeeded.
 pub fn rollback(app: &AppHandle, routine: &Routine, ctx: &ContextRef, error: &str) {
+    if matches!(
+        routine.handler.as_deref(),
+        Some(explainer::PR_HANDLER | explainer::PLAN_HANDLER)
+    ) {
+        let kind = explainer_kind(routine);
+        emit_explainer(app, kind, ctx, "failed", Some(error.to_string()), None);
+        return;
+    }
     let Ok(id) = review_id(ctx) else { return };
     match routine.handler.as_deref() {
         Some("focus") => {
@@ -376,6 +784,19 @@ pub fn prepare(app: &AppHandle, routine: &Routine, run: &RoutineRun) -> AppResul
             );
             prep.cwd = Some(dir.clone());
             prep.extra_dirs.push(dir);
+        }
+        Some(h @ (explainer::PR_HANDLER | explainer::PLAN_HANDLER)) => {
+            let (p, pending) = if h == explainer::PR_HANDLER {
+                prepare_pr_explainer(app, run)?
+            } else {
+                prepare_plan_explainer(app, run)?
+            };
+            EXPLAINERS
+                .lock()
+                .unwrap()
+                .get_or_insert_with(HashMap::new)
+                .insert(run.id, pending);
+            prep = p;
         }
         Some("address_pr_comments") => {
             let db = app.state::<Db>();
@@ -509,6 +930,10 @@ pub fn finish(
                 }
             }
         }
+        Some(explainer::PR_HANDLER | explainer::PLAN_HANDLER) => {
+            let outcome = if succeeded { Ok(()) } else { Err(failure()) };
+            finish_explainer(app, routine, run, outcome);
+        }
         _ => {}
     }
 }
@@ -625,5 +1050,83 @@ mod tests {
         )
         .unwrap();
         assert_eq!(launch_model(&conn, &r, ""), "opus");
+    }
+
+    #[test]
+    fn an_explainer_is_linked_on_its_card_once() {
+        let conn = open_memory();
+        conn.execute(
+            "INSERT INTO board_card (id, type, tracked_at) VALUES ('c1', 'pr', 'now')",
+            [],
+        )
+        .unwrap();
+        for _ in 0..2 {
+            link_explainer(&conn, "c1", "/x/1.html", "pr-explainer", "PR explainer").unwrap();
+        }
+        let meta = board::board_meta_list_impl(&conn, "c1").unwrap();
+        assert_eq!(meta.len(), 1);
+        assert_eq!(
+            (meta[0].tag.as_deref(), meta[0].label.as_deref()),
+            (Some("pr-explainer"), Some("PR explainer"))
+        );
+    }
+
+    #[test]
+    fn the_diff_source_names_gh_for_a_pr_and_pinned_shas_for_a_local_review() {
+        let pr = Source::Pr {
+            owner: "acme".into(),
+            name: "widgets".into(),
+            number: 4,
+        };
+        let text = diff_source(&pr, None, None);
+        assert!(text.contains("gh pr diff 4 -R acme/widgets\n"));
+        assert!(text.contains("gh api repos/acme/widgets/contents/"));
+        let text = diff_source(&pr, Some(std::path::Path::new("/c")), None);
+        assert!(text.contains("clone `/c`") && text.contains("git fetch origin pull/4/head"));
+        let local = Source::Review {
+            db_stem: "d".into(),
+            id: 1,
+        };
+        let text = diff_source(
+            &local,
+            Some(std::path::Path::new("/c")),
+            Some(("main", "b1", "feat", "h1")),
+        );
+        assert!(text.contains("git diff b1...h1\n") && text.contains("head `feat` at `h1`"));
+    }
+
+    #[test]
+    fn explainer_prompts_fill_every_handler_variable() {
+        let vars = [
+            ("output", "/o.html"),
+            ("assets", "/a"),
+            ("shots", "/s"),
+            ("diff_source", "SRC"),
+            ("plan_path", "/p.md"),
+            ("url", "u"),
+            ("repo", "r"),
+            ("number", "1"),
+        ];
+        for key in [explainer::PR_HANDLER, explainer::PLAN_HANDLER] {
+            let d = super::super::DEFAULTS
+                .iter()
+                .find(|d| d.key == key)
+                .unwrap();
+            let text = crate::prompts::render(d.system_prompt, &vars);
+            for name in [
+                "output",
+                "assets",
+                "shots",
+                "diff_source",
+                "plan_path",
+                "url",
+                "repo",
+                "number",
+            ] {
+                assert!(!text.contains(&format!("{{{{{name}}}}}")), "{key}: {name}");
+            }
+            assert!(text.contains("node /a/check.mjs /o.html /s"));
+            assert!(text.contains("{{STEPS_TITLE}}"));
+        }
     }
 }

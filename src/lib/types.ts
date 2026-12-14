@@ -80,6 +80,22 @@ export interface ImageDiffReportUpdated {
   status: "running" | "done" | "failed";
   error: string | null;
 }
+/** A routine-generated explainer page of a review (its PR's, or its own for a local review). */
+export interface ExplainerStatus {
+  state: "none" | "running" | "ready" | "stale";
+  generated_at: string | null;
+  path: string | null;
+  /** Path under the explainers root, for `crexp://`. */
+  rel: string | null;
+}
+export interface ExplainerUpdated {
+  kind: "pr" | "plan";
+  review_id: number | null;
+  card_id: string | null;
+  status: "running" | "done" | "failed";
+  error: string | null;
+  path: string | null;
+}
 export type ImageChange = "added" | "deleted" | "modified" | "renamed";
 export interface ImageDiffDim {
   width: number;
