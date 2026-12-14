@@ -65,7 +65,7 @@ pub fn light(db: &Db, r: &ContextRef) -> AppResult<Light> {
             Ok(Light {
                 key,
                 label: format!("{}#{}", card.repo, card.number),
-                kinds: vec![kind],
+                kinds: card_kinds(kind),
             })
         }
         "review" => {
@@ -81,16 +81,35 @@ pub fn light(db: &Db, r: &ContextRef) -> AppResult<Light> {
                 (Some(o), Some(n), Some(num)) if detail.target.kind == "github_pr" => Ok(Light {
                     key: pr_key(o, n, num),
                     label: format!("{o}/{n}#{num}"),
-                    kinds: vec!["review", "pr"],
+                    kinds: review_kinds(true),
                 }),
                 _ => Ok(Light {
                     key: format!("review:{review_id}"),
                     label: detail.target.title.clone(),
-                    kinds: vec!["review"],
+                    kinds: review_kinds(false),
                 }),
             }
         }
         other => Err(AppError::Other(format!("unknown context kind `{other}`"))),
+    }
+}
+
+/// The context types a card satisfies: a PR card also takes `diff` routines.
+fn card_kinds(kind: &'static str) -> Vec<&'static str> {
+    if kind == "pr" {
+        vec!["pr", "diff"]
+    } else {
+        vec![kind]
+    }
+}
+
+/// The context types a review satisfies: a review of a GitHub PR also takes `pr` routines, every
+/// review takes `diff` routines.
+fn review_kinds(on_pr: bool) -> Vec<&'static str> {
+    if on_pr {
+        vec!["review", "pr", "diff"]
+    } else {
+        vec!["review", "diff"]
     }
 }
 
@@ -531,6 +550,33 @@ mod tests {
         assert!(eligible(&routine("review", true), &review_on_pr));
         assert!(!eligible(&routine("review", true), &pr_card));
         assert!(!eligible(&routine("pr", false), &pr_card));
+    }
+
+    #[test]
+    fn diff_routines_run_on_pr_cards_and_every_review_only() {
+        let on = |kinds: Vec<&'static str>| {
+            eligible(
+                &routine("diff", true),
+                &Light {
+                    key: String::new(),
+                    label: String::new(),
+                    kinds,
+                },
+            )
+        };
+        assert!(on(card_kinds("pr")));
+        assert!(on(review_kinds(true)));
+        assert!(on(review_kinds(false)));
+        assert!(!on(card_kinds("issue")));
+        assert!(!on(vec!["board"]));
+        assert!(!eligible(
+            &routine("pr", true),
+            &Light {
+                key: String::new(),
+                label: String::new(),
+                kinds: review_kinds(false),
+            }
+        ));
     }
 
     fn facts(kind: &'static str, repo: Option<&str>, number: &str, head: &str) -> Facts {

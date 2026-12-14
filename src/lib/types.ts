@@ -1223,6 +1223,9 @@ export interface ConversationFilters {
 
 export type RoutineContextKind = "pr" | "review" | "issue" | "board";
 
+/** What a routine runs on: a context kind, or `diff` (a PR card or any review). */
+export type RoutineContextType = RoutineContextKind | "diff";
+
 /** What a menu launches a routine on: a board card id, a review id (as a string), or nothing. */
 export interface RoutineContextRef {
   kind: RoutineContextKind;
@@ -1253,7 +1256,7 @@ export interface Routine {
   key: string;
   name: string;
   description: string;
-  context_type: RoutineContextKind;
+  context_type: RoutineContextType;
   prompt_template: string;
   system_prompt: string;
   kind: RoutineKind;

@@ -71,6 +71,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0052_inbox_search.sql"),
     include_str!("migrations/0053_review_publication.sql"),
     include_str!("migrations/0054_routine_fixup.sql"),
+    include_str!("migrations/0055_routine_diff_context.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -1004,5 +1005,47 @@ mod tests {
             )
             .unwrap();
         assert_eq!(run, Some(42));
+    }
+
+    #[test]
+    fn migration_0055_keeps_routines_and_runs_and_allows_diff() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        for script in &MIGRATIONS[..54] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 54).unwrap();
+        conn.execute(
+            "INSERT INTO routine (key, name, context_type, prompt_template, created_at, updated_at)
+             VALUES ('k', 'K', 'issue', 'p', 'now', 'now')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO routine_run (routine_id, context_type, context_key, context_json, status, queued_at)
+             VALUES (1, 'issue', 'issue:o/n#1', '{}', 'ok', 'now')",
+            [],
+        )
+        .unwrap();
+        migrate(&conn).unwrap();
+        let (ctx, runs): (String, i64) = conn
+            .query_row(
+                "SELECT context_type, (SELECT COUNT(*) FROM routine_run WHERE routine_id = 1) FROM routine WHERE key = 'k'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((ctx.as_str(), runs), ("issue", 1));
+        conn.execute(
+            "UPDATE routine SET context_type = 'diff' WHERE key = 'k'",
+            [],
+        )
+        .unwrap();
+        assert!(conn
+            .execute(
+                "UPDATE routine SET context_type = 'bogus' WHERE key = 'k'",
+                []
+            )
+            .is_err());
     }
 }

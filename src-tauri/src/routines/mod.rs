@@ -949,7 +949,7 @@ pub fn save(conn: &Connection, input: RoutineInput) -> AppResult<Routine> {
     if input.prompt_template.trim().is_empty() {
         return Err(AppError::Other("a routine needs a prompt".into()));
     }
-    if !["pr", "review", "issue", "board"].contains(&input.context_type.as_str()) {
+    if !["pr", "review", "issue", "board", "diff"].contains(&input.context_type.as_str()) {
         return Err(AppError::Other(format!(
             "unknown context type `{}`",
             input.context_type

@@ -8,13 +8,13 @@ import type {
   AiProfile,
   Routine,
   RoutineAccess,
-  RoutineContextKind,
+  RoutineContextType,
   RoutineInput,
   RoutineSettings,
 } from "../../lib/types";
 
 const PERMISSION_MODES = ["bypassPermissions", "acceptEdits", "auto", "dontAsk", "default", "plan"];
-const CONTEXTS: RoutineContextKind[] = ["pr", "review", "issue", "board"];
+const CONTEXTS: RoutineContextType[] = ["pr", "review", "issue", "board", "diff"];
 
 const BLANK: RoutineInput = {
   id: null,
@@ -339,7 +339,7 @@ export function RoutinesConfigTab() {
                 className="input"
                 value={draft.context_type}
                 disabled={builtin}
-                onChange={(e) => patch({ context_type: e.target.value as RoutineContextKind })}
+                onChange={(e) => patch({ context_type: e.target.value as RoutineContextType })}
               >
                 {CONTEXTS.map((c) => (
                   <option key={c} value={c}>
