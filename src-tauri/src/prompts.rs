@@ -47,7 +47,7 @@ Code is checked out at: {{worktree_path}}
 - Reference files by their repo-relative path
 - Be concise but thorough
 - Don't commit or push unless the user asks you to
-{{comments}}
+{{comments}}{{explainers}}
 ## Review operations (cr CLI)
 You can read and modify this review using the `cr` command-line tool.
 The current review ID is: {{review_id}}
@@ -163,6 +163,7 @@ pub const PROMPTS: &[PromptDef] = &[
             "worktree_path",
             "comments",
             "review_id",
+            "explainers",
         ],
         default: CHAT_DEFAULT,
     },

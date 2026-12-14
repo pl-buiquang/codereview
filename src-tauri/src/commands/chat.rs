@@ -58,6 +58,7 @@ fn call_turn(
     model: &str,
     system_prompt: Option<&str>,
     worktree_path: &Path,
+    extra_dirs: &[PathBuf],
     text: &str,
 ) -> AppResult<TurnResult> {
     let file_tag = format!("chat_{session_id}");
@@ -72,6 +73,7 @@ fn call_turn(
         text,
     );
     req.usage_tag = req.usage_tag.harness(resolved.harness.id());
+    req.extra_dirs = extra_dirs.iter().map(PathBuf::as_path).collect();
     req.extra_args
         .extend(resolved.harness.settings_args(&resolved.settings));
     resolved.harness.one_shot(&req)
@@ -134,6 +136,7 @@ fn build_system_prompt(
     diff_summary: &str,
     review_id: i64,
     comments_section: &str,
+    explainers_section: &str,
 ) -> String {
     let repo_label = match (owner, repo_name) {
         (Some(o), Some(n)) => format!("{o}/{n}"),
@@ -161,6 +164,7 @@ fn build_system_prompt(
             ("worktree_path", &worktree),
             ("comments", comments_section),
             ("review_id", &review_id),
+            ("explainers", explainers_section),
         ],
     )
 }
@@ -357,9 +361,15 @@ pub async fn chat_send(
     text: String,
     profile_id: Option<i64>,
     db: State<'_, Db>,
+    db_path: State<'_, crate::db::DbPath>,
 ) -> AppResult<ChatTurnResult> {
     crate::ai_gate::ensure_enabled()?;
     // --- Phase 1: gather context under DB lock ---
+    let (explainers, explainer_dirs) = crate::explainer::chat_context(
+        &db.0.lock().unwrap(),
+        &crate::explainer::db_stem(&db_path.0),
+        review_id,
+    );
     let (detail, source, existing_chat, diff_source, chat_template, resolved, switched, replay) = {
         let conn = db.0.lock().unwrap();
         let chat_template = crate::prompts::resolve(&conn, crate::prompts::CHAT_SYSTEM)?;
@@ -447,6 +457,7 @@ pub async fn chat_send(
             &diff_summary,
             review_id,
             &comments_section,
+            &explainers,
         );
         if let Some(replay) = &replay {
             prompt.push_str("\n\n");
@@ -466,6 +477,7 @@ pub async fn chat_send(
         &model,
         system_prompt.as_deref(),
         &worktree_path,
+        &explainer_dirs,
         &text,
     )?;
 

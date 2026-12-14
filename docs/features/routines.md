@@ -135,6 +135,11 @@ review is updated to new commits), the review's entry reads **View PR explainer 
 **Regenerate**. A local review's page is removed with the review; a PR's page stays with the PR. The run may
 write only its page; it reads the diff with `gh` or `git` and never edits the clone.
 
+A review's chat is told where its explainers and plans are: the review's PR explainer, and the `pr-explainer`,
+`explainer` and `plan` files of the PR's card and of its linked issue (`cr --json board show <pr>`). It may read
+their directories, so you can ask it about an explainer or the plan behind the change. A chat picks this up when it
+starts (clear a chat for it to see one generated since).
+
 The `diff` context type exists for routines like this one: offered on PR cards and on every review, a
 GitHub PR's or a local virtual PR's.
 

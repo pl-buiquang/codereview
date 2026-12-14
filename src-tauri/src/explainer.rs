@@ -349,6 +349,111 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// File metadata a review chat may read: explainer pages and plans.
+const CHAT_TAGS: &[&str] = &["pr-explainer", "explainer", "plan"];
+
+/// What a review chat should know about the explainers and plans of its review: a system prompt
+/// section, and the directories it needs to read them.
+pub fn chat_context(conn: &Connection, db_stem: &str, review_id: i64) -> (String, Vec<PathBuf>) {
+    let Ok(source) = review_source(conn, db_stem, review_id) else {
+        return (String::new(), Vec::new());
+    };
+    let mut lines = Vec::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+    if let Ok(root) = root() {
+        let head = current_head(conn, &source, Some(review_id));
+        let status = status_of(&root, &source, head.as_deref(), false);
+        if let Some(path) = status.path {
+            let outdated = if status.state == "stale" {
+                ", outdated: drawn for an earlier head"
+            } else {
+                ""
+            };
+            lines.push(format!(
+                "- PR explainer of this review: `{path}` (generated {}{outdated})",
+                status
+                    .generated_at
+                    .as_deref()
+                    .unwrap_or("at an unknown time")
+            ));
+            files.push(PathBuf::from(path));
+        }
+    }
+    let mut lookup = String::new();
+    if let Source::Pr {
+        owner,
+        name,
+        number,
+    } = &source
+    {
+        let card = crate::commands::board::find_card_id(conn, owner, name, *number)
+            .ok()
+            .flatten();
+        for meta in card.iter().flat_map(|id| card_and_issue_meta(conn, id)) {
+            let tag = meta.tag.as_deref().unwrap_or_default();
+            if meta.kind != "file" || !CHAT_TAGS.contains(&tag) {
+                continue;
+            }
+            let path = PathBuf::from(crate::commands::repo::expand_home(&meta.value));
+            if files.contains(&path) || !path.is_file() {
+                continue;
+            }
+            lines.push(format!(
+                "- {} (`{tag}`): `{}`",
+                meta.label.as_deref().unwrap_or(tag),
+                path.display()
+            ));
+            files.push(path);
+        }
+        lookup = format!(
+            "\nThey come from the PR's board card: `cr --json board show {owner}/{name}#{number}` lists its `meta` \
+             and the `inherited_meta` of its linked issue (`file` items tagged `pr-explainer`, `explainer` or `plan`). \
+             Run it again when the user says one was added since this chat started.\n"
+        );
+    }
+    if lines.is_empty() {
+        lines.push("- None yet for this review.".into());
+    }
+    let section = format!(
+        "\n## Explainers and plans\n\
+         Visual explainers (HTML pages drawn for a human reviewer) and implementation plans of this review. \
+         When the user asks about one, Read it first: in an explainer, read the text and the mermaid diagram \
+         sources, skip the CSS and scripts.\n{}\n{lookup}",
+        lines.join("\n")
+    );
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for f in files {
+        let dir = if f.is_dir() {
+            Some(f)
+        } else {
+            f.parent().map(PathBuf::from)
+        };
+        if let Some(d) = dir.and_then(|d| d.canonicalize().ok()) {
+            if !dirs.iter().any(|x| d.starts_with(x)) {
+                dirs.retain(|x| !x.starts_with(&d));
+                dirs.push(d);
+            }
+        }
+    }
+    (section, dirs)
+}
+
+/// A card's metadata, then that of the issues it is linked to.
+fn card_and_issue_meta(conn: &Connection, card_id: &str) -> Vec<crate::db::models::BoardMetaRow> {
+    let mut all = crate::commands::board::board_meta_list_impl(conn, card_id).unwrap_or_default();
+    let issues: Vec<String> = conn
+        .prepare("SELECT issue_id FROM board_link WHERE pr_id = ?1")
+        .and_then(|mut stmt| {
+            stmt.query_map(params![card_id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()
+        })
+        .unwrap_or_default();
+    for issue in issues {
+        all.extend(crate::commands::board::board_meta_list_impl(conn, &issue).unwrap_or_default());
+    }
+    all
+}
+
 /// Remove a deleted local review's page. PR pages belong to the PR and stay.
 pub fn forget_review(conn: &Connection, review_id: i64) {
     let Some(db_path) = conn.path().filter(|p| !p.is_empty()) else {
@@ -475,5 +580,67 @@ mod tests {
             std::fs::read_to_string(dir.join("check.mjs")).unwrap(),
             CHECK
         );
+    }
+
+    #[test]
+    fn a_pr_review_chat_is_told_where_the_linked_plan_is_and_may_read_it() {
+        let conn = crate::db::open_memory();
+        conn.execute(
+            "INSERT INTO repository (local_path, remote_owner, remote_name, default_branch, added_at)
+             VALUES ('/repo', 'acme-explainer-test', 'widgets', 'main', 'now')",
+            [],
+        )
+        .unwrap();
+        let repo = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO gh_pr (node_id, repo_id, number, title, url, head_sha, fetched_at)
+             VALUES ('PR_x', ?1, 7, 't', 'u', 'h1', 'now')",
+            params![repo],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO target (repo_id, kind, github_pr_number, title, base_ref, head_ref, created_at)
+             VALUES (?1, 'github_pr', 7, 'pr', 'main', 'feat', 'now')",
+            params![repo],
+        )
+        .unwrap();
+        let target = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO review (target_id, body, status, base_sha, head_sha, created_at, updated_at)
+             VALUES (?1, '', 'draft', 'b1', 'h1', 'now', 'now')",
+            params![target],
+        )
+        .unwrap();
+        let review = conn.last_insert_rowid();
+        for (id, typ) in [("PR_x", "pr"), ("I_x", "issue")] {
+            conn.execute(
+                "INSERT INTO board_card (id, type, tracked_at) VALUES (?1, ?2, 'now')",
+                params![id, typ],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO board_link (issue_id, pr_id, source) VALUES ('I_x', 'PR_x', 'manual')",
+            [],
+        )
+        .unwrap();
+        let dir = tmp("chat");
+        let plan = dir.join("07-plan.md");
+        std::fs::write(&plan, "# plan").unwrap();
+        crate::commands::board::board_meta_add_impl(
+            &conn,
+            "I_x",
+            "file",
+            &plan.display().to_string(),
+            Some("plan"),
+            Some("Plan"),
+            None,
+        )
+        .unwrap();
+
+        let (section, dirs) = chat_context(&conn, "db", review);
+        assert!(section.contains(&format!("- Plan (`plan`): `{}`", plan.display())));
+        assert!(section.contains("cr --json board show acme-explainer-test/widgets#7"));
+        assert_eq!(dirs, vec![dir.canonicalize().unwrap()]);
     }
 }
