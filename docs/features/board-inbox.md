@@ -52,8 +52,10 @@ Closed issues, discarded and archived cards don't appear. Lanes can be collapsed
   (issue or PR, URL or `owner/repo#n`), the Inbox's **Track** / **Open as review**, or
   `cr board track <url|owner/repo#n>`.
 - Your own open PRs in registered repos are tracked automatically on sync.
-- **Discard** removes a card from the Board into the Inbox's **Archive** tab, with its metadata
-  kept; re-tracking restores the same card. Your own PRs can't be discarded.
+- **Discard from board…** (card menu) removes a card from the Board into the Inbox's **Archive**
+  tab, with its metadata kept; re-tracking restores the same card. It works on your own PRs too
+  (e.g. one stuck open in an archived repo): sync won't auto-track a discarded PR back, so it
+  stays off the Board until you track it again.
 
 ### Issue and PR linking
 

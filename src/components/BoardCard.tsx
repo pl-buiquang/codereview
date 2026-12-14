@@ -297,11 +297,13 @@ function PrActionsMenu({
   actions,
   terminal,
   onRoutines,
+  onDiscard,
 }: {
   card: BoardCardT;
   actions: PrActions;
   terminal: TerminalAction | null;
   onRoutines: () => void;
+  onDiscard: (() => void) | null;
 }) {
   const isOpen = card.state === "open";
   const aiOff = useAiDisabledReason();
@@ -449,6 +451,14 @@ function PrActionsMenu({
             >
               Re-run all jobs
             </button>
+            {onDiscard && (
+              <>
+                <hr className="btn-split-menu-separator" />
+                <button role="menuitem" onClick={run(onDiscard)}>
+                  Discard from board…
+                </button>
+              </>
+            )}
           </>
         );
       }}
@@ -581,7 +591,9 @@ export function BoardCard({
     if (
       await confirmDialog({
         title: "Discard card",
-        message: `Discard ${card.repo}#${card.number}? It moves to the Inbox archive, where you can re-track it.`,
+        message: card.is_mine
+          ? `Discard your PR ${card.repo}#${card.number}? It stays off the board even while open. Re-track it from the Inbox archive or with "cr board track".`
+          : `Discard ${card.repo}#${card.number}? It moves to the Inbox archive, where you can re-track it.`,
         confirmLabel: "Discard",
       })
     ) {
@@ -635,7 +647,13 @@ export function BoardCard({
           )}
         </span>
         {card.type === "pr" && prActions && (
-          <PrActionsMenu card={card} actions={prActions} terminal={terminal} onRoutines={() => setRoutinesOpen(true)} />
+          <PrActionsMenu
+            card={card}
+            actions={prActions}
+            terminal={terminal}
+            onRoutines={() => setRoutinesOpen(true)}
+            onDiscard={onDiscard ? discard : null}
+          />
         )}
         {card.type === "issue" && (
           <KebabMenu title="Issue actions" className="board-card-menu">
@@ -682,6 +700,21 @@ export function BoardCard({
                   >
                     Agent session
                   </button>
+                )}
+                {onDiscard && (
+                  <>
+                    <hr className="btn-split-menu-separator" />
+                    <button
+                      role="menuitem"
+                      disabled={busy}
+                      onClick={() => {
+                        close();
+                        discard();
+                      }}
+                    >
+                      Discard from board…
+                    </button>
+                  </>
                 )}
               </>
             )}
@@ -758,11 +791,6 @@ export function BoardCard({
               </div>
             )}
           </span>
-        )}
-        {onDiscard && (
-          <button className="btn btn-sm btn-ghost board-card-action-btn" disabled={busy} onClick={discard} title="Discard">
-            <Icon name="trash" size={13} /> <span className="board-card-action-label">Discard</span>
-          </button>
         )}
       </div>
 

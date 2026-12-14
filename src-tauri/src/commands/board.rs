@@ -637,11 +637,8 @@ pub fn resolve_or_track_card_id(db: &Db, reference: &str, track: bool) -> AppRes
 }
 
 /// Soft-discard a card: hidden from the board, metadata kept, re-trackable.
-/// Rejected for your own PRs, which are always on the board.
+/// Sync never resurrects it, not even your own PRs: only an explicit Track does.
 pub fn board_discard_impl(conn: &Connection, card_id: &str) -> AppResult<()> {
-    if card_row(conn, card_id)?.is_mine {
-        return Err(AppError::Other("your own PRs can't be discarded".into()));
-    }
     conn.execute(
         "UPDATE board_card SET discarded_at = ?1 WHERE id = ?2",
         params![now(), card_id],
@@ -1189,10 +1186,31 @@ mod tests {
         assert!(!card_row(&conn, "pr1").unwrap().is_mine);
         crate::commands::inbox::set_meta(&conn, "viewer_login", "me").unwrap();
         assert!(card_row(&conn, "pr1").unwrap().is_mine);
-        assert!(
-            board_discard_impl(&conn, "pr1").is_err(),
-            "own PRs can't be discarded"
+    }
+
+    #[test]
+    fn a_discarded_own_pr_is_not_auto_tracked_back() {
+        let conn = open_memory();
+        seed_card(&conn, "pr1", "owner/repo", 1, "pr");
+        conn.execute("UPDATE gh_pr SET author_login = 'me'", [])
+            .unwrap();
+        crate::commands::inbox::set_meta(&conn, "viewer_login", "me").unwrap();
+        board_discard_impl(&conn, "pr1").unwrap();
+
+        let node: Node = serde_json::from_value(serde_json::json!({
+            "__typename": "PullRequest", "id": "pr1", "number": 1, "title": "t", "url": "u",
+            "state": "OPEN", "updatedAt": "2024-01-01T00:00:00Z",
+            "repository": { "nameWithOwner": "owner/repo" }
+        }))
+        .unwrap();
+        assert_eq!(
+            auto_track_authored(&conn, [&node].into_iter(), "now").unwrap(),
+            0
         );
+        assert!(card_row(&conn, "pr1").unwrap().discarded_at.is_some());
+
+        track_node(&conn, &node, "now", true).unwrap();
+        assert!(card_row(&conn, "pr1").unwrap().discarded_at.is_none());
     }
 
     #[test]

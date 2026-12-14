@@ -727,7 +727,7 @@ export function BoardView() {
                       vscodeBusy={openVscode.isPending}
                       onOpenGh={() => api.openUrl(card.url).catch(onErr)}
                       onOpenRepo={() => openCardRepo(card.repo)}
-                      onDiscard={card.is_mine ? null : () => discard.mutate(card.id)}
+                      onDiscard={() => discard.mutate(card.id)}
                       onLinkPr={card.type === "issue" ? (reference) => linkPr.mutate({ issueId: card.id, reference }) : null}
                       onUnlink={card.type === "issue" ? (prId) => unlink.mutate({ issueId: card.id, prId }) : null}
                       onOpenReview={card.type === "pr" && lane.key !== "backlog" ? () => openReview.mutate(card.id) : null}
