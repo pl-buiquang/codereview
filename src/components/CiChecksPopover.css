@@ -136,10 +136,13 @@
   color: var(--danger);
 }
 .chip-button {
+  display: inline-flex;
+  align-items: center;
   padding: 0;
   border: none;
   background: transparent;
   font: inherit;
+  line-height: 1;
   cursor: pointer;
 }
 .chip-button:hover .chip {

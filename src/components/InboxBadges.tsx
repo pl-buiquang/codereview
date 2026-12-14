@@ -190,8 +190,8 @@ export function StackBadge({
     );
   }
   return (
-    <button type="button" className="chip" title={`${title} — filter to this stack`} onClick={onClick}>
-      {content}
+    <button type="button" className="chip-button" title={`${title} — filter to this stack`} onClick={onClick}>
+      <span className="chip">{content}</span>
     </button>
   );
 }
@@ -248,8 +248,8 @@ export function CommentsBadge({ count, onClick }: { count: number | null; onClic
     );
   }
   return (
-    <button type="button" className="chip accent" title={`${title} — show conversations`} onClick={onClick}>
-      {content}
+    <button type="button" className="chip-button" title={`${title} — show conversations`} onClick={onClick}>
+      <span className="chip accent">{content}</span>
     </button>
   );
 }
