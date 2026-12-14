@@ -72,6 +72,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0053_review_publication.sql"),
     include_str!("migrations/0054_routine_fixup.sql"),
     include_str!("migrations/0055_routine_diff_context.sql"),
+    include_str!("migrations/0056_inbox_reason_misses.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {
@@ -415,6 +416,44 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM inbox_search", [], |r| r.get(0))
             .unwrap();
         assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn migration_0056_counts_one_miss_for_reasons_missed_by_the_last_complete_search() {
+        let conn = Connection::open_in_memory().unwrap();
+        for script in &MIGRATIONS[..55] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 55_i64).unwrap();
+        conn.execute_batch(
+            "INSERT INTO inbox_entry (id, type, first_seen_at) VALUES
+                ('I_seen', 'issue', 's'), ('I_missed', 'issue', 's'), ('PR_other', 'pr', 's');
+             INSERT INTO item_reasons (item_id, reason, detail, last_seen_at) VALUES
+                ('I_seen', 'assigned', '', 't2'),
+                ('I_missed', 'assigned', '', 't1'),
+                ('PR_other', 'assigned', '', 't1');
+             INSERT INTO inbox_search (reason, detail, item_type, last_complete_at) VALUES
+                ('assigned', '', 'issue', 't2');",
+        )
+        .unwrap();
+
+        migrate(&conn).unwrap();
+
+        let misses: Vec<(String, i64)> = conn
+            .prepare("SELECT item_id, missed_runs FROM item_reasons ORDER BY item_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            misses,
+            [
+                ("I_missed".to_string(), 1),
+                ("I_seen".to_string(), 0),
+                ("PR_other".to_string(), 0)
+            ]
+        );
     }
 
     #[test]

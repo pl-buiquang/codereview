@@ -258,12 +258,10 @@ fn discover(
     let mut conn = db.0.lock().unwrap();
     let tx = conn.transaction()?;
     let before = updated_at_of(&tx, &ids)?;
-    let completions = inbox_cmd::load_search_completions(&tx)?;
     for r in &merged {
         mirror::store::upsert_node(&tx, &r.node, &ts)?;
         inbox_cmd::upsert_entry(&tx, &r.node, &ts)?;
-        let item_type = if r.node.is_pr() { "pr" } else { "issue" };
-        inbox_cmd::record_reasons(&tx, &r.node.id, item_type, &r.reasons, &completions, &ts)?;
+        inbox_cmd::record_reasons(&tx, &r.node.id, &r.reasons, &ts)?;
     }
     if !scope.inbox() {
         for node in &authored {

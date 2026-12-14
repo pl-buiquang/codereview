@@ -19,8 +19,10 @@ The Inbox is a triage queue, not a monitor ([ADR 0005](../adr/0005-inbox-is-a-tr
     count in the tab and sidebar badges; read ones stay in New without counting. The rail's
     **Show → Unread** filter lists only the unread ones.
 - Items that close on GitHub archive themselves. An archived item comes back only when it gains a
-  new reason (e.g. you are re-requested as reviewer), never on plain activity.
-- An item no search finds any more is marked **stale** and stays until triaged.
+  new reason (e.g. you are re-requested as reviewer), never on plain activity. A reason counts as
+  gone, and so as new when it returns, only after its search fetched every match 5 times in a row
+  without the item, so one incomplete GitHub search result doesn't bring an item back.
+- An item whose every reason is gone in that sense is marked **stale** and stays until triaged.
 - Bot-authored items are tagged **bot** (GitHub's account type plus the list in Settings) and
   filterable.
 - **Archive** tab: everything triaged (dismissed, closed, discarded from the Board, tracked), with
