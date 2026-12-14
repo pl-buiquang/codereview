@@ -118,18 +118,80 @@ fn emit_explainer(
     );
 }
 
-/// What an explainer run writes, kept from `prepare` to `finish`.
-struct PendingExplainer {
-    html: PathBuf,
-    head_sha: Option<String>,
+/// What an explainer run explains and where its page is linked, worked out from the run's context
+/// alone: a run adopted after an app restart finishes from the database like any other.
+struct ExplainerTarget {
+    source: Source,
     /// The card the page is linked on; `None` for a local review. A review of a GitHub PR
     /// resolves (and tracks) its PR card when the run ends.
     card_id: Option<String>,
     pr_ref: Option<String>,
-    started: std::time::SystemTime,
+    review: Option<i64>,
+    /// The plan file, for a plan explainer.
+    plan: Option<PathBuf>,
 }
 
-static EXPLAINERS: Mutex<Option<HashMap<i64, PendingExplainer>>> = Mutex::new(None);
+fn explainer_target(
+    app: &AppHandle,
+    routine: &Routine,
+    run: &RoutineRun,
+) -> AppResult<ExplainerTarget> {
+    let db = app.state::<Db>();
+    if routine.handler.as_deref() == Some(explainer::PLAN_HANDLER) {
+        let conn = db.0.lock().unwrap();
+        let card = board::card_row(&conn, &run.context.id)?;
+        let plan = linked_plan_path(&conn, &card.id)?;
+        let stem = plan
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "plan".into());
+        return Ok(ExplainerTarget {
+            source: Source::Plan {
+                repo: card.repo.clone(),
+                stem,
+            },
+            card_id: Some(card.id),
+            pr_ref: None,
+            review: None,
+            plan: Some(plan),
+        });
+    }
+    let (source, review, card_id) = match run.context.kind.as_str() {
+        "pr" => {
+            let (owner, name, number) = board::pr_card_coords(&db, &run.context.id)?;
+            (
+                Source::Pr {
+                    owner,
+                    name,
+                    number,
+                },
+                None,
+                Some(run.context.id.clone()),
+            )
+        }
+        _ => {
+            let id = review_id(&run.context)?;
+            let stem = explainer::db_stem(&app.state::<DbPath>().0);
+            let source = explainer::review_source(&db.0.lock().unwrap(), &stem, id)?;
+            (source, Some(id), None)
+        }
+    };
+    let pr_ref = match &source {
+        Source::Pr {
+            owner,
+            name,
+            number,
+        } => Some(format!("{owner}/{name}#{number}")),
+        _ => None,
+    };
+    Ok(ExplainerTarget {
+        source,
+        card_id,
+        pr_ref,
+        review,
+        plan: None,
+    })
+}
 
 /// The plan file linked to an issue card.
 fn linked_plan_path(conn: &Connection, card_id: &str) -> AppResult<PathBuf> {
@@ -226,50 +288,21 @@ fn diff_source(
     }
 }
 
-/// The page, the head it explains, its card and its run directory, for a PR explainer run.
-fn prepare_pr_explainer(app: &AppHandle, run: &RoutineRun) -> AppResult<(Prep, PendingExplainer)> {
-    let db = app.state::<Db>();
-    let stem = explainer::db_stem(&app.state::<DbPath>().0);
+/// The run directory of a PR explainer: how to read the diff, and the clone to start in.
+fn prepare_pr_explainer(app: &AppHandle, t: &ExplainerTarget) -> AppResult<Prep> {
     let root = explainer_root()?;
-    let card_coords = match run.context.kind.as_str() {
-        "pr" => Some(board::pr_card_coords(&db, &run.context.id)?),
-        _ => None,
-    };
+    let db = app.state::<Db>();
     let conn = db.0.lock().unwrap();
-    let (source, review, card_id) = match card_coords {
-        Some((owner, name, number)) => (
-            Source::Pr {
-                owner,
-                name,
-                number,
-            },
-            None,
-            Some(run.context.id.clone()),
-        ),
-        None => {
-            let id = review_id(&run.context)?;
-            (explainer::review_source(&conn, &stem, id)?, Some(id), None)
-        }
-    };
-    let head = explainer::current_head(&conn, &source, review);
-    let (text, clone, pr_ref) = match &source {
-        Source::Pr {
-            owner,
-            name,
-            number,
-        } => {
+    let (text, clone) = match &t.source {
+        Source::Pr { owner, name, .. } => {
             let clone = existing_dir(super::context::repo_local_path(
                 &conn,
                 &format!("{owner}/{name}"),
             ));
-            (
-                diff_source(&source, clone.as_deref(), None),
-                clone,
-                Some(format!("{owner}/{name}#{number}")),
-            )
+            (diff_source(&t.source, clone.as_deref(), None), clone)
         }
         _ => {
-            let detail = review::load_detail(&conn, review.unwrap_or_default())?;
+            let detail = review::load_detail(&conn, t.review.unwrap_or_default())?;
             let clone = existing_dir(detail.local_path.clone()).ok_or_else(|| {
                 AppError::Other(
                     "a local review needs its repository's clone: link it in Repositories".into(),
@@ -286,7 +319,7 @@ fn prepare_pr_explainer(app: &AppHandle, run: &RoutineRun) -> AppResult<(Prep, P
                 .clone()
                 .unwrap_or_else(|| detail.target.head_ref.clone());
             let text = diff_source(
-                &source,
+                &t.source,
                 Some(&clone),
                 Some((
                     &detail.target.base_ref,
@@ -295,68 +328,42 @@ fn prepare_pr_explainer(app: &AppHandle, run: &RoutineRun) -> AppResult<(Prep, P
                     &head,
                 )),
             );
-            (text, Some(clone), None)
+            (text, Some(clone))
         }
     };
     drop(conn);
-    let html = source.html(&root);
-    let prep = explainer_prep(
+    explainer_prep(
         &root,
-        &source,
+        &t.source,
         vec![("diff_source".into(), text)],
         clone,
         vec![],
-    )?;
-    Ok((
-        prep,
-        PendingExplainer {
-            html,
-            head_sha: head,
-            card_id,
-            pr_ref,
-            started: std::time::SystemTime::now(),
-        },
-    ))
+    )
 }
 
-fn prepare_plan_explainer(
-    app: &AppHandle,
-    run: &RoutineRun,
-) -> AppResult<(Prep, PendingExplainer)> {
-    let db = app.state::<Db>();
+fn prepare_plan_explainer(app: &AppHandle, t: &ExplainerTarget) -> AppResult<Prep> {
     let root = explainer_root()?;
-    let conn = db.0.lock().unwrap();
-    let card = board::card_row(&conn, &run.context.id)?;
-    let plan = linked_plan_path(&conn, &card.id)?;
-    let clone = existing_dir(super::context::repo_local_path(&conn, &card.repo));
-    drop(conn);
-    let stem = plan
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "plan".into());
-    let source = Source::Plan {
-        repo: card.repo.clone(),
-        stem,
+    let repo = match &t.source {
+        Source::Plan { repo, .. } => repo.clone(),
+        _ => String::new(),
     };
-    let plan = plan.canonicalize()?;
+    let clone = existing_dir(super::context::repo_local_path(
+        &app.state::<Db>().0.lock().unwrap(),
+        &repo,
+    ));
+    let plan = t
+        .plan
+        .as_ref()
+        .ok_or_else(|| AppError::Other("no plan".into()))?
+        .canonicalize()?;
     let plan_dir = plan.parent().map(PathBuf::from).into_iter().collect();
-    let prep = explainer_prep(
+    explainer_prep(
         &root,
-        &source,
+        &t.source,
         vec![("plan_path".into(), plan.display().to_string())],
         clone,
         plan_dir,
-    )?;
-    Ok((
-        prep,
-        PendingExplainer {
-            html: source.html(&root),
-            head_sha: None,
-            card_id: Some(card.id),
-            pr_ref: None,
-            started: std::time::SystemTime::now(),
-        },
-    ))
+    )
 }
 
 /// The run directory shared by both explainers: the page is the only writable file.
@@ -397,6 +404,13 @@ fn explainer_prep(
     Ok(prep)
 }
 
+/// When the run started, from its row: the page must be newer than that.
+fn run_started(run: &RoutineRun) -> Option<std::time::SystemTime> {
+    let at = crate::clock::parse_rfc3339(run.started_at.as_deref()?)?;
+    let ms = u64::try_from(crate::clock::millis(at)).ok()?;
+    Some(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms))
+}
+
 fn finish_explainer(
     app: &AppHandle,
     routine: &Routine,
@@ -404,31 +418,32 @@ fn finish_explainer(
     outcome: Result<(), String>,
 ) {
     let kind = explainer_kind(routine);
-    let pending = EXPLAINERS
-        .lock()
-        .unwrap()
-        .as_mut()
-        .and_then(|m| m.remove(&run.id));
     let result = outcome.and_then(|()| {
-        let p = pending.ok_or_else(|| "the run was never prepared".to_string())?;
-        let written = std::fs::metadata(&p.html)
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| t >= p.started);
+        let t = explainer_target(app, routine, run).map_err(|e| e.to_string())?;
+        let root = explainer::root().map_err(|e| e.to_string())?;
+        let html = t.source.html(&root);
+        let modified = std::fs::metadata(&html).and_then(|m| m.modified()).ok();
+        let written = match (modified, run_started(run)) {
+            (Some(m), Some(started)) => m >= started,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
         if !written {
             return Err("the run ended without writing the page".into());
         }
+        let db = app.state::<Db>();
+        let head = explainer::current_head(&db.0.lock().unwrap(), &t.source, t.review);
         explainer::write_sidecar(
-            &p.html,
+            &html,
             &Sidecar {
-                head_sha: p.head_sha.clone(),
+                head_sha: head,
                 generated_at: crate::clock::now_rfc3339(),
                 run_id: run.id,
             },
         )
         .map_err(|e| e.to_string())?;
-        let path = p.html.display().to_string();
-        let db = app.state::<Db>();
-        let card = match (&p.card_id, &p.pr_ref) {
+        let path = html.display().to_string();
+        let card = match (&t.card_id, &t.pr_ref) {
             (Some(id), _) => Some(id.clone()),
             (None, Some(pr)) => board::resolve_or_track_card_id(&db, pr, true)
                 .map_err(|e| log::warn!(target: "routines", "run {}: tracking {pr}: {e}", run.id))
@@ -446,6 +461,9 @@ fn finish_explainer(
         }
         Ok(path)
     });
+    if let Err(e) = &result {
+        log::warn!(target: "routines", "run {}: explainer not recorded: {e}", run.id);
+    }
     match result {
         Ok(path) => emit_explainer(app, kind, &run.context, "done", None, Some(path)),
         Err(e) => emit_explainer(app, kind, &run.context, "failed", Some(e), None),
@@ -786,17 +804,12 @@ pub fn prepare(app: &AppHandle, routine: &Routine, run: &RoutineRun) -> AppResul
             prep.extra_dirs.push(dir);
         }
         Some(h @ (explainer::PR_HANDLER | explainer::PLAN_HANDLER)) => {
-            let (p, pending) = if h == explainer::PR_HANDLER {
-                prepare_pr_explainer(app, run)?
+            let target = explainer_target(app, routine, run)?;
+            prep = if h == explainer::PR_HANDLER {
+                prepare_pr_explainer(app, &target)?
             } else {
-                prepare_plan_explainer(app, run)?
+                prepare_plan_explainer(app, &target)?
             };
-            EXPLAINERS
-                .lock()
-                .unwrap()
-                .get_or_insert_with(HashMap::new)
-                .insert(run.id, pending);
-            prep = p;
         }
         Some("address_pr_comments") => {
             let db = app.state::<Db>();
@@ -1128,5 +1141,26 @@ mod tests {
             assert!(text.contains("node /a/check.mjs /o.html /s"));
             assert!(text.contains("{{STEPS_TITLE}}"));
         }
+    }
+
+    #[test]
+    fn an_adopted_run_dates_its_page_from_the_run_row() {
+        let conn = open_memory();
+        let r = routine(&conn, explainer::PR_HANDLER);
+        conn.execute(
+            "INSERT INTO routine_run (routine_id, context_type, context_key, context_json, status, queued_at, started_at)
+             VALUES (?1, 'diff', 'review:1', '{\"kind\":\"review\",\"id\":\"1\",\"base_paths\":[]}', 'running', 'now', '2026-12-14T10:30:00Z')",
+            params![r.id],
+        )
+        .unwrap();
+        let run = get_run(&conn, conn.last_insert_rowid()).unwrap();
+        let started = run_started(&run).unwrap();
+        assert_eq!(
+            started
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+            1_797_244_200
+        );
     }
 }
