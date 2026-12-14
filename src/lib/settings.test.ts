@@ -81,6 +81,7 @@ describe("useSettingsStore", () => {
         "boardSnoozes",
         "boardNeedsActionSnoozed",
         "boardBadgeKinds",
+        "boardCommentAuthors",
         "boardCountDone",
         "boardOverviewOpen",
         "boardStatusBorderSide",
@@ -132,7 +133,7 @@ describe("exportSettings / importSettings", () => {
     s.setFileTestPatterns("");
     const applied = importSettings(json);
     const n = useSettingsStore.getState();
-    expect(applied).toBe(42);
+    expect(applied).toBe(43);
     expect(n.mode).toBe("light");
     expect(n.diffFontSize).toBe(15);
     expect(n.fileTestPatterns).toBe("*.spec.rb");

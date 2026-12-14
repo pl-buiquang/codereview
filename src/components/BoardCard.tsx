@@ -4,7 +4,7 @@ import { api, pickFile } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmDialog } from "../lib/confirm";
 import { timeAgo } from "../lib/timeAgo";
-import { useAiDisabledReason, useSettingsStore, type BoardBorderSide } from "../lib/settings";
+import { useAiDisabledReason, useSettingsStore, type BoardBorderSide, type BoardCommentAuthors } from "../lib/settings";
 import { parseSnoozeOptions } from "../lib/snooze";
 import { useUIStore } from "../store";
 import { RepoName } from "./RepoName";
@@ -568,6 +568,8 @@ export function BoardCard({
   const hasExtra = showLinkForm || card.linked_pr_ids.length > 0 || visibleMeta.length > 0 || hasMoreMeta || adding;
 
   const borderSide = useSettingsStore((s) => s.boardStatusBorderSide);
+  const commentAuthors = useSettingsStore((s) => s.boardCommentAuthors);
+  const shownReviewers = visibleReviewers(card, commentAuthors);
   const status = prStatus(card);
   const borderColor = status ? STATUS_BORDER_COLOR[status] : undefined;
   const borderStyle = borderColor
@@ -703,7 +705,7 @@ export function BoardCard({
           <CommentsBadge count={card.pending_threads} onClick={() => showConversations(card.id)} />
         </div>
       )}
-      {card.type === "pr" && card.reviewers.length > 0 && <ReviewersRow reviewers={card.reviewers} />}
+      {card.type === "pr" && shownReviewers.length > 0 && <ReviewersRow reviewers={shownReviewers} />}
 
       <div className="board-card-actions">
         {onOpenReview && (
@@ -850,6 +852,12 @@ export function BoardCard({
       )}
     </div>
   );
+}
+
+export function visibleReviewers(card: BoardCardT, commentAuthors: BoardCommentAuthors): CardReviewer[] {
+  const showComments =
+    commentAuthors === "always" || (commentAuthors === "unresolved" && (card.pending_threads ?? 0) > 0);
+  return showComments ? card.reviewers : card.reviewers.filter((r) => r.state !== "COMMENTED");
 }
 
 const REVIEW_ORDER: CardReviewer["state"][] = ["CHANGES_REQUESTED", "APPROVED", "COMMENTED"];

@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ReviewersRow } from "./BoardCard";
-import type { CardReviewer } from "../lib/types";
+import { ReviewersRow, visibleReviewers } from "./BoardCard";
+import type { BoardCard, CardReviewer } from "../lib/types";
 
 const reviewers: CardReviewer[] = [
   { login: "carol", state: "COMMENTED" },
@@ -39,5 +39,15 @@ describe("ReviewersRow", () => {
     expect(tip).toHaveTextContent("bob requested changes");
     expect(tip).toHaveTextContent("alice approved");
     expect(tip).toHaveTextContent("carol commented");
+  });
+
+  it("hides comment authors per the setting, never approvals or change requests", () => {
+    const logins = (pending: number | null, mode: "never" | "always" | "unresolved") =>
+      visibleReviewers({ reviewers, pending_threads: pending } as BoardCard, mode).map((r) => r.login);
+    expect(logins(null, "unresolved")).toEqual(["alice", "bob"]);
+    expect(logins(0, "unresolved")).toEqual(["alice", "bob"]);
+    expect(logins(2, "unresolved")).toEqual(["carol", "alice", "bob"]);
+    expect(logins(null, "always")).toEqual(["carol", "alice", "bob"]);
+    expect(logins(2, "never")).toEqual(["alice", "bob"]);
   });
 });

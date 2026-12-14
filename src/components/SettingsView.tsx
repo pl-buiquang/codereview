@@ -18,6 +18,7 @@ import {
   TMUX_TARGET_OPTIONS,
   useSettingsStore,
   type BoardBorderSide,
+  type BoardCommentAuthors,
   type TerminalHost,
   type TmuxTarget,
 } from "../lib/settings";
@@ -223,6 +224,7 @@ function GeneralSection() {
   const setDefaultThreeDot = useSettingsStore((s) => s.setDefaultThreeDot);
   const markEdits = useSettingsStore((s) => s.markEdits);
   const boardStatusBorderSide = useSettingsStore((s) => s.boardStatusBorderSide);
+  const boardCommentAuthors = useSettingsStore((s) => s.boardCommentAuthors);
   const setBotLogins = useSettingsStore((s) => s.setBotLogins);
   const setRepoStripPrefixes = useSettingsStore((s) => s.setRepoStripPrefixes);
   const setRepoBasePaths = useSettingsStore((s) => s.setRepoBasePaths);
@@ -232,6 +234,7 @@ function GeneralSection() {
   const largeDiffMaxLines = useSettingsStore((s) => s.largeDiffMaxLines);
   const setLargeDiffMaxLines = useSettingsStore((s) => s.setLargeDiffMaxLines);
   const setBoardStatusBorderSide = useSettingsStore((s) => s.setBoardStatusBorderSide);
+  const setBoardCommentAuthors = useSettingsStore((s) => s.setBoardCommentAuthors);
   const autoSync = useSettingsStore((s) => s.autoSync);
   const setAutoSync = useSettingsStore((s) => s.setAutoSync);
   const discoveryIntervalMin = useSettingsStore((s) => s.discoveryIntervalMin);
@@ -411,6 +414,21 @@ function GeneralSection() {
             <option value="right">Right</option>
             <option value="bottom">Bottom</option>
             <option value="left">Left</option>
+          </select>
+        </label>
+        <label
+          className="settings-row"
+          title="Who commented on a PR card's reviewer row. Approvals and change requests are always shown."
+        >
+          <span>Show PR comment authors</span>
+          <select
+            className="select"
+            value={boardCommentAuthors}
+            onChange={(e) => setBoardCommentAuthors(e.target.value as BoardCommentAuthors)}
+          >
+            <option value="unresolved">If unresolved threads</option>
+            <option value="always">Always</option>
+            <option value="never">Never</option>
           </select>
         </label>
         <label

@@ -15,6 +15,7 @@ export type ThemeBase = "dark" | "light";
 export type DiffViewType = "split" | "unified";
 /** Which edge of a board card shows the PR-status color. */
 export type BoardBorderSide = "left" | "right" | "top" | "bottom";
+export type BoardCommentAuthors = "never" | "always" | "unresolved";
 /** Which tab the review's left pane shows: the file list or the board card's context. */
 export type LeftPaneTab = "files" | "context";
 /** Terminal application used to open new terminals (backend `TerminalHost`). */
@@ -139,6 +140,7 @@ type PersistedSettings = Pick<
   | "autoFetchMinutes"
   | "logLevel"
   | "boardStatusBorderSide"
+  | "boardCommentAuthors"
   | "aiEnabled"
   | "aiEnabled"
   | "legacyAiModels"
@@ -186,6 +188,7 @@ const DEFAULTS: PersistedSettings = {
   autoFetchMinutes: 0,
   logLevel: DEFAULT_LOG_LEVEL,
   boardStatusBorderSide: "top",
+  boardCommentAuthors: "unresolved",
   aiEnabled: false,
   legacyAiModels: null,
   boardOverviewOpen: false,
@@ -249,6 +252,7 @@ interface SettingsState {
   autoFetchMinutes: number;
   /** Which edge of a board card shows the PR-status color. */
   boardStatusBorderSide: BoardBorderSide;
+  boardCommentAuthors: BoardCommentAuthors;
   /** Highlight intra-line character-level changes (markEdits). */
   markEdits: boolean;
   /** Show the +/- marker column in diffs. */
@@ -314,6 +318,7 @@ interface SettingsState {
   setDiscoveryIntervalMin: (minutes: number) => void;
   setAutoFetchMinutes: (minutes: number) => void;
   setBoardStatusBorderSide: (side: BoardBorderSide) => void;
+  setBoardCommentAuthors: (mode: BoardCommentAuthors) => void;
   setAiEnabled: (on: boolean) => void;
   clearLegacyAiModels: () => void;
   setMarkEdits: (b: boolean) => void;
@@ -351,6 +356,7 @@ const ENUMS: Partial<Record<keyof PersistedSettings, readonly string[]>> = {
   mode: ["dark", "light", "system"],
   defaultViewType: ["split", "unified"],
   boardStatusBorderSide: ["left", "right", "top", "bottom"],
+  boardCommentAuthors: ["never", "always", "unresolved"],
   leftPaneTab: ["files", "context"],
   defaultTerminal: TERMINAL_HOST_OPTIONS.map((o) => o.value),
   tmuxTarget: TMUX_TARGET_OPTIONS.map((o) => o.value),
@@ -421,6 +427,7 @@ export const useSettingsStore = create<SettingsState>()(
       setDiscoveryIntervalMin: (discoveryIntervalMin) => set({ discoveryIntervalMin }),
       setAutoFetchMinutes: (autoFetchMinutes) => set({ autoFetchMinutes }),
       setBoardStatusBorderSide: (boardStatusBorderSide) => set({ boardStatusBorderSide }),
+      setBoardCommentAuthors: (boardCommentAuthors) => set({ boardCommentAuthors }),
       setAiEnabled: (aiEnabled) => set({ aiEnabled }),
       clearLegacyAiModels: () => set({ legacyAiModels: null }),
       setMarkEdits: (markEdits) => set({ markEdits }),
