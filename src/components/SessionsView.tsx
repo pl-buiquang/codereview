@@ -27,6 +27,12 @@ const FOCUS_DISABLED_REASON: Record<Exclude<SessionFocusState, "ready">, string>
   not_live: "Not running",
 };
 
+const DESKTOP_DISABLED_REASON = "Running in Claude Desktop — open it there";
+
+export function isDesktopSession(s: Pick<AgentSession, "entrypoint">): boolean {
+  return s.entrypoint === "claude-desktop";
+}
+
 export function tildePath(path: string): string {
   return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
 }
@@ -64,6 +70,8 @@ function TerminalSessions() {
   const defaultTerminal = useSettingsStore((s) => s.defaultTerminal);
   const tmuxTarget = useSettingsStore((s) => s.tmuxTarget);
   const tmuxSessionName = useSettingsStore((s) => s.tmuxSessionName);
+  const showDesktop = useSettingsStore((s) => s.showDesktopSessions);
+  const setShowDesktop = useSettingsStore((s) => s.setShowDesktopSessions);
   const showBoardCard = useUIStore((s) => s.showBoardCard);
   const homeActive = useUIStore((s) => s.activeTabId === "home");
   const queryClient = useQueryClient();
@@ -137,7 +145,9 @@ function TerminalSessions() {
   );
   const shownDown = down.filter((h) => hostFilterMatches(hostFilter, h.host_id));
   const showHarness = harnesses.length > 1;
-  const live = sessions.filter((s) => s.live);
+  const allLive = sessions.filter((s) => s.live);
+  const desktopCount = allLive.filter(isDesktopSession).length;
+  const live = showDesktop ? allLive : allLive.filter((s) => !isDesktopSession(s));
   const history = sessions.filter((s) => !s.live);
   const [historySearch, setHistorySearch] = useState("");
   const filteredHistory = history.filter((s) => matchesSessionSearch(s, historySearch));
@@ -155,9 +165,15 @@ function TerminalSessions() {
         <div>
           <h1 className="cr-h1">Sessions</h1>
           <p className="cr-sub">
-            {live.length} live · {history.length} in the last {historyDays} day{historyDays === 1 ? "" : "s"}
+            {live.length} live{!showDesktop && desktopCount > 0 && ` (${desktopCount} Desktop hidden)`} · {history.length} in the last {historyDays} day{historyDays === 1 ? "" : "s"}
           </p>
         </div>
+        {desktopCount > 0 && (
+          <label className="row" style={{ gap: 6 }}>
+            <input type="checkbox" checked={showDesktop} onChange={(e) => setShowDesktop(e.target.checked)} />
+            Show Claude Desktop
+          </label>
+        )}
         {showHost && (
           <select className="input" aria-label="Filter by host" value={hostFilter} onChange={(e) => setHostFilter(e.target.value)}>
             <option value="">All hosts</option>
@@ -235,7 +251,7 @@ function TerminalSessions() {
                         <button
                           className="btn btn-sm"
                           disabled={s.focus !== "ready" || focus.isPending}
-                          title={s.focus === "ready" ? "Focus this session's terminal" : FOCUS_DISABLED_REASON[s.focus]}
+                          title={s.focus === "ready" ? "Focus this session's terminal" : isDesktopSession(s) ? DESKTOP_DISABLED_REASON : FOCUS_DISABLED_REASON[s.focus]}
                           onClick={() => focus.mutate(s.session_id)}
                         >
                           <Icon name="terminal" size={13} /> Focus
@@ -478,6 +494,7 @@ function SessionRow({
                 {s.attached ? "attached" : "background"}
               </span>
             )}
+            {isDesktopSession(s) && <span className="badge badge-harness" title="Started by Claude Desktop">desktop</span>}
             {s.focus === "detached" && <span className="badge badge-draft">detached</span>}
             {isWaiting(s) && <span className="badge badge-review">{s.waiting_for ?? "waiting"}</span>}
             {cards.map((c) => (

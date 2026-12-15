@@ -109,6 +109,7 @@ describe("useSettingsStore", () => {
         "repoStripPrefixes",
         "opencodeModelProviders",
         "sessionHistoryDays",
+        "showDesktopSessions",
         "sessionSummaryDir",
         "sessionSummaryFork",
         "shortcutOverrides",
@@ -133,7 +134,7 @@ describe("exportSettings / importSettings", () => {
     s.setFileTestPatterns("");
     const applied = importSettings(json);
     const n = useSettingsStore.getState();
-    expect(applied).toBe(43);
+    expect(applied).toBe(44);
     expect(n.mode).toBe("light");
     expect(n.diffFontSize).toBe(15);
     expect(n.fileTestPatterns).toBe("*.spec.rb");

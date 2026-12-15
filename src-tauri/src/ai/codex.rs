@@ -1471,6 +1471,7 @@ fn match_tuis(
         summaries: Vec::new(),
         original_name: None,
         cache: None,
+        entrypoint: None,
     };
     let mut out: Vec<AgentSession> = Vec::new();
     for t in tuis.iter().filter(|t| t.session.is_some()) {

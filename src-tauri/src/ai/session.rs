@@ -40,6 +40,8 @@ pub struct AgentSession {
     /// The transcript-derived name when a summary title replaced it.
     pub original_name: Option<String>,
     pub cache: Option<SessionCache>,
+    /// What started the session (`"cli"`, `"claude-desktop"`), when its session file says.
+    pub entrypoint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

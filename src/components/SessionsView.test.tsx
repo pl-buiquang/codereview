@@ -70,7 +70,7 @@ function renderView() {
 
 describe("SessionsView", () => {
   beforeEach(() => {
-    useSettingsStore.setState({ aiEnabled: true });
+    useSettingsStore.setState({ aiEnabled: true, showDesktopSessions: false });
     vi.clearAllMocks();
     focusClaudeSession.mockResolvedValue(undefined);
     resumeClaudeSession.mockResolvedValue(undefined);
@@ -328,6 +328,7 @@ describe("SessionsView tab badges", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    useSettingsStore.setState({ showDesktopSessions: false });
     useUIStore.setState({ sessionsTab: "terminal" });
     routineRunUnseen.mockResolvedValue([]);
     routineRunMarkSeen.mockResolvedValue(undefined);
@@ -415,6 +416,22 @@ describe("helpers", () => {
     await userEvent.selectOptions(screen.getByLabelText("Filter by harness"), "opencode");
     expect(screen.queryByText("claude one")).not.toBeInTheDocument();
     expect(screen.getByText("opencode one")).toBeInTheDocument();
+  });
+
+  it("hides live Claude Desktop sessions until asked, but keeps them in history", async () => {
+    listClaudeSessions.mockResolvedValue(snapshot([
+      session({ session_id: "cli1", name: "terminal one", entrypoint: "cli" }),
+      session({ session_id: "d1", name: "desktop one", entrypoint: "claude-desktop", tmux: null, focus: "no_terminal" }),
+      session({ session_id: "d2", name: "desktop history", entrypoint: "claude-desktop", live: false, pid: null, tmux: null, focus: "not_live" }),
+    ]));
+    renderView();
+    expect(await screen.findByText("terminal one")).toBeInTheDocument();
+    expect(screen.queryByText("desktop one")).not.toBeInTheDocument();
+    expect(screen.getByText("desktop history")).toBeInTheDocument();
+    expect(screen.getByText(/1 Desktop hidden/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: /show claude desktop/i }));
+    expect(await screen.findByText("desktop one")).toBeInTheDocument();
+    expect(screen.getAllByText("desktop")).toHaveLength(2);
   });
 
   it("shows no harness UI when only one harness is present", async () => {

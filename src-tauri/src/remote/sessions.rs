@@ -81,6 +81,8 @@ pub struct WireSession {
     pub tmux: Option<WireTmux>,
     #[serde(default)]
     pub updated_at: i64,
+    #[serde(default)]
+    pub entrypoint: Option<String>,
 }
 
 /// A remote session as the Sessions view gets it: an [`AgentSession`] (with the fields that need
@@ -125,6 +127,7 @@ impl RemoteSession {
             summaries: Vec::new(),
             original_name: None,
             cache: None,
+            entrypoint: clean_opt(w.entrypoint),
         };
         Self {
             session,
@@ -450,6 +453,17 @@ mod tests {
             ),
             (HostSessionsStatus::Unreachable, Some("timed out"), 0)
         );
+    }
+
+    #[test]
+    fn the_entrypoint_crosses_the_wire_and_is_optional() {
+        let mut w = wire("d", 1);
+        assert_eq!(w.entrypoint, None);
+        w.entrypoint = Some("claude-desktop\u{7}".into());
+        let r = RemoteSession::from_wire(w, &host(1, "a"));
+        assert_eq!(r.session.entrypoint.as_deref(), Some("claude-desktop"));
+        let r = RemoteSession::from_wire(wire("c", 1), &host(1, "a"));
+        assert_eq!(r.session.entrypoint, None);
     }
 
     #[test]

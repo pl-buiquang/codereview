@@ -165,6 +165,7 @@ type PersistedSettings = Pick<
   | "tmuxTarget"
   | "tmuxSessionName"
   | "sessionHistoryDays"
+  | "showDesktopSessions"
   | "opencodeModelProviders"
   | "sessionSummaryDir"
   | "sessionSummaryFork"
@@ -212,6 +213,7 @@ const DEFAULTS: PersistedSettings = {
   tmuxTarget: "current",
   tmuxSessionName: "codereview",
   sessionHistoryDays: 30,
+  showDesktopSessions: false,
   opencodeModelProviders: "",
   sessionSummaryDir: "",
   sessionSummaryFork: false,
@@ -295,6 +297,8 @@ interface SettingsState {
   tmuxSessionName: string;
   /** How many days of past Claude sessions the Sessions view lists. */
   sessionHistoryDays: number;
+  /** List live sessions started by Claude Desktop, which have no terminal to focus. */
+  showDesktopSessions: boolean;
   /** Comma-separated opencode providers the model picker lists (for example `openrouter`); empty = all. */
   opencodeModelProviders: string;
   /** Directory of hook-written session summaries (markdown + frontmatter); empty = off. */
@@ -332,6 +336,7 @@ interface SettingsState {
   setTmuxTarget: (t: TmuxTarget) => void;
   setTmuxSessionName: (s: string) => void;
   setSessionHistoryDays: (days: number) => void;
+  setShowDesktopSessions: (show: boolean) => void;
   setOpencodeModelProviders: (providers: string) => void;
   setSessionSummaryDir: (s: string) => void;
   setSessionSummaryFork: (on: boolean) => void;
@@ -441,6 +446,7 @@ export const useSettingsStore = create<SettingsState>()(
       setTmuxTarget: (tmuxTarget) => set({ tmuxTarget }),
       setTmuxSessionName: (tmuxSessionName) => set({ tmuxSessionName }),
       setSessionHistoryDays: (sessionHistoryDays) => set({ sessionHistoryDays }),
+      setShowDesktopSessions: (showDesktopSessions) => set({ showDesktopSessions }),
       setOpencodeModelProviders: (opencodeModelProviders) => set({ opencodeModelProviders }),
       setSessionSummaryDir: (sessionSummaryDir) => set({ sessionSummaryDir }),
       setSessionSummaryFork: (sessionSummaryFork) => set({ sessionSummaryFork }),

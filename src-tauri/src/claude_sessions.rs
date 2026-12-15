@@ -55,6 +55,7 @@ struct SessionFile {
     spare: Option<bool>,
     job_id: Option<String>,
     waiting_for: Option<String>,
+    entrypoint: Option<String>,
 }
 
 /// One row of `claude agents --json`.
@@ -688,6 +689,7 @@ pub fn live_sessions_and_hidden(agents: &[AgentEntry]) -> (Vec<AgentSession>, Ha
                 summaries: Vec::new(),
                 original_name: None,
                 cache,
+                entrypoint: f.entrypoint,
             }
         })
         .collect();
@@ -919,6 +921,7 @@ pub fn history_sessions(
                 summaries,
                 original_name,
                 cache: None,
+                entrypoint: None,
             });
         }
     }
@@ -966,6 +969,7 @@ mod tests {
             summaries,
             original_name: None,
             cache: None,
+            entrypoint: None,
         };
         let mut sessions = vec![
             session("a", "Old", vec![]),

@@ -968,6 +968,7 @@ export interface AgentSession {
   summaries: SessionSummary[]; // newest first; live sessions only carry an app-generated one
   original_name: string | null; // transcript name when a summary title replaced it
   cache?: SessionCache | null;
+  entrypoint?: string | null; // what started the session ("cli", "claude-desktop"); live sessions only
 }
 
 export interface SessionCache {

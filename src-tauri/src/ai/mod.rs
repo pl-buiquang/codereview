@@ -599,6 +599,7 @@ mod tests {
             summaries: Vec::new(),
             original_name: None,
             cache: None,
+            entrypoint: None,
         }
     }
 
