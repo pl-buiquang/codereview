@@ -330,6 +330,7 @@ pub fn resolve(app: &AppHandle, routine: &Routine, r: &ContextRef) -> AppResult<
     let vars = vec![
         ("plans_dir".to_string(), plans_dir),
         ("notes_root".to_string(), notes_root),
+        ("worktrees_root".to_string(), WORKTREES_ROOT.to_string()),
         ("repo".to_string(), facts.repo.clone()),
         ("number".to_string(), facts.number.clone()),
         ("url".to_string(), facts.url.clone()),
@@ -346,6 +347,8 @@ pub fn resolve(app: &AppHandle, routine: &Routine, r: &ContextRef) -> AppResult<
     let block = context_block(routine, &facts, &cwd.to_string_lossy());
     Ok(Resolved { vars, cwd, block })
 }
+
+pub const WORKTREES_ROOT: &str = "~/.codereview/worktrees";
 
 /// A context resolved for a run on a remote host: the prompt variables and context block, where the
 /// host should run it, and the snapshot that answers `cr` reads there.
@@ -403,6 +406,7 @@ pub fn resolve_remote(
     let vars = vec![
         ("plans_dir".to_string(), plans_dir),
         ("notes_root".to_string(), notes_root),
+        ("worktrees_root".to_string(), WORKTREES_ROOT.to_string()),
         ("repo".to_string(), facts.repo.clone()),
         ("number".to_string(), facts.number.clone()),
         ("url".to_string(), facts.url.clone()),

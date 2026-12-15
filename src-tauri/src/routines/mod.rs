@@ -1322,6 +1322,7 @@ mod tests {
             "title",
             "plans_dir",
             "notes_root",
+            "worktrees_root",
             "head_ref",
             "base_ref",
             "worktree",

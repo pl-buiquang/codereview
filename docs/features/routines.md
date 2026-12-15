@@ -145,7 +145,8 @@ GitHub PR's or a local virtual PR's.
 
 ## Prompt placeholders
 
-`{{repo}} {{number}} {{url}} {{title}} {{head_ref}} {{base_ref}} {{stack}} {{worktree}} {{review_id}} {{plans_dir}} {{notes_root}}`.
+`{{repo}} {{number}} {{url}} {{title}} {{head_ref}} {{base_ref}} {{stack}} {{worktree}} {{review_id}} {{plans_dir}} {{notes_root}} {{worktrees_root}}`.
+`{{worktrees_root}}` is `~/.codereview/worktrees`, where the issue routines create their worktree.
 `{{stack}}` lists a stacked PR's stack bottom first (`#11 feat-a (on main)`, one line per PR, this one
 marked `(this PR)`); it is empty otherwise.
 Unknown placeholders are left as written. Handler routines may add more.
