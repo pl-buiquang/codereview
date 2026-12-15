@@ -47,6 +47,7 @@ pub struct Codex;
 const MARK_FULL: &str = "--cr-allow-full=";
 /// Marker prefix for the profile's `sandbox` setting; [`command`] consumes it.
 const MARK_SANDBOX: &str = "--cr-sandbox=";
+const MARK_PLAIN_SHELL: &str = "--cr-plain-shell=";
 /// Weakest to strongest: a profile `sandbox` may only move down this list from the access-derived mode.
 const SANDBOXES: [&str; 3] = ["read-only", "workspace-write", "danger-full-access"];
 
@@ -71,6 +72,10 @@ fn nonce() -> &'static str {
 
 fn mark_full() -> String {
     format!("{MARK_FULL}{}", nonce())
+}
+
+pub(crate) fn mark_plain_shell() -> String {
+    format!("{MARK_PLAIN_SHELL}{}", nonce())
 }
 
 fn mark_sandbox(mode: &str) -> String {
@@ -804,14 +809,18 @@ fn rank(mode: &str) -> usize {
 /// sets the mode; a profile's `sandbox` setting can only lower it (read-only < workspace-write <
 /// danger-full-access), never raise it. `danger-full-access` needs the profile's `allow_full`, and
 /// `extra_args` may not carry any flag that changes the sandbox or the approvals.
-fn plan(req: &OneShot<'_>) -> AppResult<(&'static str, Vec<String>)> {
+fn plan(req: &OneShot<'_>) -> AppResult<(&'static str, Vec<String>, bool)> {
     let (full, sandbox) = (mark_full(), format!("{MARK_SANDBOX}{}:", nonce()));
+    let plain = mark_plain_shell();
     let mut allow_full = false;
+    let mut plain_shell = false;
     let mut chosen: Option<&'static str> = None;
     let mut rest = Vec::new();
     for a in &req.extra_args {
         if *a == full {
             allow_full = true;
+        } else if *a == plain {
+            plain_shell = true;
         } else if let Some(m) = a.strip_prefix(&sandbox) {
             chosen = SANDBOXES.iter().copied().find(|s| *s == m);
         } else {
@@ -833,7 +842,7 @@ fn plan(req: &OneShot<'_>) -> AppResult<(&'static str, Vec<String>)> {
             "this Codex profile does not allow full access (no sandbox): set \"allow_full\": true in its settings, or use a lower access level".into(),
         ));
     }
-    Ok((mode, rest))
+    Ok((mode, rest, plain_shell))
 }
 
 /// A TOML basic string (JSON string escapes are valid TOML).
@@ -843,7 +852,7 @@ fn toml_str(s: &str) -> String {
 
 /// The `codex exec` command of `req` (the prompt goes to stdin).
 pub(crate) fn command(req: &OneShot<'_>) -> AppResult<Command> {
-    let (mode, rest) = plan(req)?;
+    let (mode, rest, plain_shell) = plan(req)?;
     let resume = match req.session {
         SessionMode::Resume(id) => Some(id),
         SessionMode::Fork(_) => return Err(AppError::Other("Codex can't fork a session".into())),
@@ -863,6 +872,9 @@ pub(crate) fn command(req: &OneShot<'_>) -> AppResult<Command> {
     ]);
     if matches!(req.session, SessionMode::Ephemeral) {
         cmd.arg("--ephemeral");
+    }
+    if plain_shell {
+        cmd.args(["-c", "allow_login_shell=false"]);
     }
     if !req.model.is_empty() {
         cmd.arg("--model").arg(req.model);
@@ -2193,6 +2205,24 @@ mod tests {
         assert!(command(&req).is_err());
         req.extra_args = Codex.settings_args(&serde_json::json!({ "allow_full": true }));
         assert!(command(&req).is_ok());
+    }
+
+    #[test]
+    fn the_plain_shell_comes_only_from_the_app_marker() {
+        let cwd = Path::new("/w");
+        let mut req = request(cwd);
+        req.extra_args = vec!["--cr-plain-shell".into()];
+        assert!(command(&req).is_err());
+        req.extra_args = vec![mark_plain_shell()];
+        let args = argv(&command(&req).unwrap());
+        let at = args.iter().position(|a| a == "allow_login_shell=false");
+        assert!(at.is_some_and(|i| args[i - 1] == "-c"), "{args:?}");
+        req.extra_args = vec![];
+        let args = argv(&command(&req).unwrap());
+        assert!(
+            !args.iter().any(|a| a.contains("allow_login_shell")),
+            "{args:?}"
+        );
     }
 
     #[test]
