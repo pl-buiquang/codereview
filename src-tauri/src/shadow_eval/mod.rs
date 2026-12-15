@@ -1,5 +1,6 @@
 pub mod adapter;
 pub mod assets;
+pub mod hooks;
 pub mod settings;
 
 use std::path::{Path, PathBuf};
@@ -14,7 +15,7 @@ use tauri_plugin_notification::NotificationExt;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::routines::context::{self, ContextRef, WORKTREES_ROOT};
-use crate::routines::manager::{self, RoutineManager, RoutineRun};
+use crate::routines::manager::{self, RoutineRun};
 use crate::routines::{self, Routine};
 use crate::run_engine::Finished;
 use crate::run_usage::RunUsage;
@@ -71,10 +72,7 @@ impl EvalHost for AppHandle {
         } else {
             String::new()
         };
-        Ok(self
-            .state::<RoutineManager>()
-            .launch_eval_run(self, routine, primary, &model, eval_id, role)?
-            .id)
+        hooks::launch_run(self, routine, primary, &model, eval_id, role)
     }
 
     fn notify(&self, title: &str, body: &str) {
@@ -480,29 +478,37 @@ impl ShadowPrep {
         self.scratch.join("clone")
     }
 
-    pub fn vars(&self) -> Vec<(String, String)> {
+    pub fn replacements(
+        &self,
+        main_cwd: &Path,
+        routine_settings: &manager::RoutineSettings,
+    ) -> Vec<(String, String)> {
+        let expand = |p: &str| crate::commands::repo::expand_home(p);
         let notes = self
             .scratch
             .join("inputs")
             .join("notes")
             .display()
             .to_string();
-        vec![
+        let mut pairs = vec![
             (
-                "worktrees_root".into(),
+                main_cwd.display().to_string(),
+                self.cwd().display().to_string(),
+            ),
+            (
+                WORKTREES_ROOT.to_string(),
                 self.scratch.join("clone-worktrees").display().to_string(),
             ),
-            ("notes_root".into(), notes.clone()),
-            ("plans_dir".into(), notes),
-        ]
-    }
-
-    pub fn rewrite(&self, text: &str, main_cwd: &Path) -> String {
-        let main = main_cwd.display().to_string();
-        if main.is_empty() || main == "/" {
-            return text.to_string();
-        }
-        text.replace(&main, &self.cwd().display().to_string())
+            (
+                expand(WORKTREES_ROOT),
+                self.scratch.join("clone-worktrees").display().to_string(),
+            ),
+            (expand(&routine_settings.notes_root), notes.clone()),
+            (expand(&routine_settings.plans_dir), notes),
+        ];
+        pairs.retain(|(from, _)| from.len() > 1);
+        pairs.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
+        pairs
     }
 
     pub fn harden(&self, p: &mut crate::run_engine::Prepared) -> AppResult<()> {
@@ -540,6 +546,24 @@ pub fn record_task(conn: &Connection, run: &RoutineRun, system: &str, prompt: &s
     };
     let body = format!("## System instructions\n\n{system}\n\n## Prompt\n\n{prompt}\n");
     let _ = std::fs::write(Path::new(&dir).join("task.md"), body);
+}
+
+pub fn apply(text: &str, pairs: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'scan: while !rest.is_empty() {
+        for (from, to) in pairs {
+            if let Some(tail) = rest.strip_prefix(from.as_str()) {
+                out.push_str(to);
+                rest = tail;
+                continue 'scan;
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
 }
 
 pub struct ReviewRequest {
@@ -583,10 +607,6 @@ fn review_profile(e: &ShadowEval, role: &str) -> Option<i64> {
     } else {
         e.oracle_a_profile_id
     }
-}
-
-pub fn is_eval_run(run: &RoutineRun) -> bool {
-    run.eval_role.is_some()
 }
 
 fn eval_of(conn: &Connection, run: &RoutineRun) -> AppResult<Option<(i64, String)>> {

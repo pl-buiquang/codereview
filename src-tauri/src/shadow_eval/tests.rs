@@ -222,19 +222,22 @@ fn the_shadow_sees_scratch_paths_and_its_clone() {
         scratch: PathBuf::from("/s/e1"),
         profile_id: Some(3),
     };
-    let vars = p.vars();
-    let get = |k: &str| vars.iter().find(|(n, _)| n == k).unwrap().1.clone();
-    assert_eq!(get("worktrees_root"), "/s/e1/clone-worktrees");
-    assert_eq!(get("notes_root"), "/s/e1/inputs/notes");
-    assert_eq!(get("plans_dir"), "/s/e1/inputs/notes");
+    let settings = manager::RoutineSettings {
+        plans_dir: "/n/notes/plans".into(),
+        notes_root: "/n/notes".into(),
+    };
+    let pairs = p.replacements(Path::new("/r/widgets"), &settings);
+    let text =
+        "cwd /r/widgets, file /r/widgets/a.rs, wt ~/.codereview/worktrees/widgets/pbq-issue-7, \
+                plans /n/notes/plans/widgets, notes /n/notes/projects";
     assert_eq!(
-        p.rewrite(
-            "cwd is /r/widgets, file /r/widgets/a.rs",
-            Path::new("/r/widgets")
-        ),
-        "cwd is /s/e1/clone, file /s/e1/clone/a.rs"
+        apply(text, &pairs),
+        "cwd /s/e1/clone, file /s/e1/clone/a.rs, wt /s/e1/clone-worktrees/widgets/pbq-issue-7, \
+         plans /s/e1/inputs/notes/widgets, notes /s/e1/inputs/notes/projects"
     );
-    assert_eq!(p.rewrite("keep /", Path::new("/")), "keep /");
+    let root = p.replacements(Path::new("/"), &settings);
+    assert!(root.iter().all(|(from, _)| from != "/"));
+    assert_eq!(apply("/s/e1/clone stays", &pairs), "/s/e1/clone stays");
 }
 
 #[test]

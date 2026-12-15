@@ -439,40 +439,8 @@ impl RoutineManager {
         run
     }
 
-    pub(crate) fn launch_eval_run(
-        &self,
-        app: &AppHandle,
-        routine: &Routine,
-        primary: &RoutineRun,
-        model: &str,
-        eval_id: i64,
-        role: &str,
-    ) -> AppResult<RoutineRun> {
-        let db = app.state::<Db>();
-        let id = {
-            let conn = db.0.lock().unwrap();
-            conn.execute(
-                "INSERT INTO routine_run
-                   (routine_id, context_type, context_key, context_label, context_json, status, note, model, queued_at, eval_id, eval_role)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    routine.id,
-                    primary.context_type,
-                    primary.context_key,
-                    primary.context_label,
-                    serde_json::to_string(&primary.context).unwrap_or_default(),
-                    if role == crate::shadow_eval::ROLE_SHADOW { primary.note.as_str() } else { "" },
-                    model,
-                    now(),
-                    eval_id,
-                    role
-                ],
-            )?;
-            conn.last_insert_rowid()
-        };
+    pub(crate) fn submit(&self, app: &AppHandle, id: i64) {
         self.engine(app).submit(id);
-        let run = get_run(&db.0.lock().unwrap(), id);
-        run
     }
 
     /// Start queued runs while below the concurrency cap.
@@ -485,7 +453,7 @@ impl RoutineManager {
         if self.stop_remote(app, run_id)? {
             return Ok(());
         }
-        for sibling in crate::shadow_eval::cancel_for_run(app, run_id) {
+        for sibling in crate::shadow_eval::hooks::stop(app, run_id) {
             let _ = self.engine(app).stop(sibling);
         }
         self.engine(app).stop(run_id)
@@ -767,54 +735,6 @@ impl AppSink {
     }
 }
 
-impl AppSink {
-    fn prepare_review(
-        &self,
-        run: &RoutineRun,
-        routine: &Routine,
-        stopped: &dyn Fn() -> bool,
-    ) -> Result<Option<Prepared>, String> {
-        let app = &self.app;
-        let db = app.state::<Db>();
-        let (req, resolved) = {
-            let conn = db.0.lock().unwrap();
-            let req = crate::shadow_eval::review_request(&conn, run)
-                .map_err(|e| e.to_string())?
-                .ok_or("not an evaluation review run")?;
-            let resolved = profiles::resolve(&conn, &[req.profile_id]);
-            let _ = conn.execute(
-                "UPDATE routine_run SET harness = ?1 WHERE id = ?2",
-                params![resolved.harness.id(), run.id],
-            );
-            (req, resolved)
-        };
-        if stopped() {
-            return Ok(None);
-        }
-        let harness = resolved.harness;
-        let prep = handlers::Prep {
-            cwd: Some(req.cwd.clone()),
-            ..Default::default()
-        };
-        let mut prepared = build_prepared(
-            harness,
-            harness.settings_args(&resolved.settings),
-            routine,
-            &prep,
-            req.cwd,
-            resolved.model_for(&run.model),
-            new_session_id(),
-            String::new(),
-            req.prompt,
-            &app.state::<DbPath>().0,
-            handlers::usage_tag(routine, run, harness.id()),
-        );
-        prepared.access = crate::ai::Access::ReadOnly;
-        log::info!(target: "routines", "run {}: starting {} ({})", run.id, routine.key, run.eval_role.as_deref().unwrap_or(""));
-        Ok(Some(prepared))
-    }
-}
-
 impl EventSink for AppSink {
     fn queued(&self, id: i64) {
         emit_updated(&self.app, id, "queued");
@@ -849,31 +769,40 @@ impl EventSink for AppSink {
     }
 
     fn prepare(&self, id: i64, stopped: &dyn Fn() -> bool) -> Result<Option<Prepared>, String> {
-        let app = &self.app;
         let (run, routine) = self.load(id).map_err(|e| e.to_string())?;
-        if run.eval_role.is_some()
-            && run.eval_role.as_deref() != Some(crate::shadow_eval::ROLE_SHADOW)
-        {
-            return self.prepare_review(&run, &routine, stopped);
-        }
-        let shadow = {
-            let db = app.state::<Db>();
-            let conn = db.0.lock().unwrap();
-            crate::shadow_eval::ShadowPrep::load(&conn, &run).map_err(|e| e.to_string())?
-        };
-        let resolved = context::resolve(app, &routine, &run.context).map_err(|e| e.to_string())?;
+        crate::shadow_eval::hooks::prepare(&self.app, &run, &routine, stopped, || {
+            self.prepare_run(&run, &routine, stopped)
+        })
+    }
+
+    fn adopt(&self, id: i64) -> Option<Duration> {
+        let (_, routine) = self.load(id).ok()?;
+        Some(Duration::from_secs(routine.timeout_min.max(1) as u64 * 60))
+    }
+
+    fn finished(&self, id: i64, fin: &Finished) {
+        let loaded = self.loaded.lock().unwrap().remove(&id);
+        run_finished(&self.app, id, loaded, fin);
+    }
+}
+
+impl AppSink {
+    fn prepare_run(
+        &self,
+        run: &RoutineRun,
+        routine: &Routine,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Option<Prepared>, String> {
+        let app = &self.app;
+        let resolved = context::resolve(app, routine, &run.context).map_err(|e| e.to_string())?;
         if stopped() {
             return Ok(None);
         }
-        let prep = handlers::prepare(app, &routine, &run).map_err(|e| e.to_string())?;
-        let main_cwd = prep.cwd.clone().unwrap_or_else(|| resolved.cwd.clone());
-        let cwd = shadow
-            .as_ref()
-            .map_or_else(|| main_cwd.clone(), |s| s.cwd());
-        let shadow_vars = shadow.as_ref().map(|s| s.vars()).unwrap_or_default();
-        let vars: Vec<(&str, &str)> = shadow_vars
+        let prep = handlers::prepare(app, routine, run).map_err(|e| e.to_string())?;
+        let cwd = prep.cwd.clone().unwrap_or_else(|| resolved.cwd.clone());
+        let vars: Vec<(&str, &str)> = resolved
+            .vars
             .iter()
-            .chain(&resolved.vars)
             .chain(&prep.vars)
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
@@ -896,36 +825,27 @@ impl EventSink for AppSink {
                 run.note.trim()
             ));
         }
-        let (system, prompt) = match &shadow {
-            Some(s) => (s.rewrite(&system, &main_cwd), s.rewrite(&prompt, &main_cwd)),
-            None => {
-                let db = app.state::<Db>();
-                crate::shadow_eval::record_task(&db.0.lock().unwrap(), &run, &system, &prompt);
-                (system, prompt)
-            }
-        };
         let (model, harness, profile_args) = {
             let db = app.state::<Db>();
             let conn = db.0.lock().unwrap();
-            let profile_id = shadow.as_ref().map_or(routine.profile_id, |s| s.profile_id);
-            let resolved = profiles::resolve_routine(&conn, profile_id);
+            let resolved = profiles::resolve_routine(&conn, routine.profile_id);
             let harness = resolved.harness;
             let _ = conn.execute(
                 "UPDATE routine_run SET harness = ?1 WHERE id = ?2",
                 params![harness.id(), run.id],
             );
-            let model = match &shadow {
-                Some(_) => resolved.model_for(&run.model),
-                None => handlers::effective_model(&conn, &run, &routine),
-            };
-            (model, harness, harness.settings_args(&resolved.settings))
+            (
+                handlers::effective_model(&conn, run, routine),
+                harness,
+                harness.settings_args(&resolved.settings),
+            )
         };
 
         log::info!(target: "routines", "run {}: starting {} on {}", run.id, routine.key, run.context_label);
-        let mut prepared = build_prepared(
+        Ok(Some(build_prepared(
             harness,
             profile_args,
-            &routine,
+            routine,
             &prep,
             cwd,
             model,
@@ -933,22 +853,8 @@ impl EventSink for AppSink {
             system,
             prompt,
             &app.state::<DbPath>().0,
-            handlers::usage_tag(&routine, &run, harness.id()),
-        );
-        if let Some(s) = &shadow {
-            s.harden(&mut prepared).map_err(|e| e.to_string())?;
-        }
-        Ok(Some(prepared))
-    }
-
-    fn adopt(&self, id: i64) -> Option<Duration> {
-        let (_, routine) = self.load(id).ok()?;
-        Some(Duration::from_secs(routine.timeout_min.max(1) as u64 * 60))
-    }
-
-    fn finished(&self, id: i64, fin: &Finished) {
-        let loaded = self.loaded.lock().unwrap().remove(&id);
-        run_finished(&self.app, id, loaded, fin);
+            handlers::usage_tag(routine, run, harness.id()),
+        )))
     }
 }
 
@@ -961,19 +867,13 @@ pub(super) fn run_finished(
     fin: &Finished,
 ) {
     let error = fin.error.as_deref();
-    let eval_run = loaded
-        .as_ref()
-        .is_some_and(|(run, _)| crate::shadow_eval::is_eval_run(run));
     if !fin.shutting_down {
+        let eval_run =
+            crate::shadow_eval::hooks::finished(app, loaded.as_ref().map(|(run, _)| run), fin);
         if let (Some((run, routine)), false) = (&loaded, eval_run) {
             handlers::finish(app, routine, run, fin.status, &fin.text, error, &fin.usage);
         }
         emit_updated(app, id, fin.status);
-        if let Some((run, _)) = &loaded {
-            if let Ok(settled) = get_run(&app.state::<Db>().0.lock().unwrap(), run.id) {
-                crate::shadow_eval::on_run_finished(app, &settled, fin);
-            }
-        }
         if let (Some((run, routine)), true) = (
             &loaded,
             !eval_run && matches!(fin.status, "ok" | "needs_attention" | "error" | "timeout"),
@@ -1019,7 +919,7 @@ pub(super) fn run_finished(
 
 /// The process request of a run.
 #[allow(clippy::too_many_arguments)]
-fn build_prepared(
+pub(crate) fn build_prepared(
     harness: &'static dyn Harness,
     profile_args: Vec<String>,
     routine: &Routine,
