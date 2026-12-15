@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 usage() {
   cat >&2 <<'USAGE'
 shadow-eval.sh <command> [options]
-  prepare       --repo <clone> --base <ref> --out <dir> [--plan <file>]
+  prepare       --repo <clone> --base <ref> --out <dir> [--plan <file>] [--worktrees-root <dir>] [--notes-root <dir>]
   env           --out <dir>
   run           --out <dir> --task-file <file> [--harness codex|opencode] [--model <m>]
   collect       --out <dir> --side primary|shadow [--dir <worktree> --base <sha>] [--final-file <f>] [--status <s>] [--plan-file <f>] [--usage <text>]
@@ -21,7 +21,7 @@ USAGE
 cmd=${1:-}
 [ -n "$cmd" ] && shift
 
-repo="" base="" out="" plan="" task_file="" harness=codex model="" side="" dir="" final_file=""
+repo="" base="" out="" plan="" worktrees_root="" notes_root="" task_file="" harness=codex model="" side="" dir="" final_file=""
 status="" plan_file="" usage="" prompt="" input="" dest=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -29,6 +29,8 @@ while [ $# -gt 0 ]; do
     --base) base=$2; shift 2 ;;
     --out) out=$2; shift 2 ;;
     --plan) plan=$2; shift 2 ;;
+    --worktrees-root) worktrees_root=$2; shift 2 ;;
+    --notes-root) notes_root=$2; shift 2 ;;
     --task-file) task_file=$2; shift 2 ;;
     --harness) harness=$2; shift 2 ;;
     --model) model=$2; shift 2 ;;
@@ -85,7 +87,7 @@ diff_worktrees() {
     GIT_INDEX_FILE=$idx git -C "$wt" add -A
     if ! GIT_INDEX_FILE=$idx git -C "$wt" diff --cached --quiet "$rev"; then
       branch=$(git -C "$wt" rev-parse --abbrev-ref HEAD)
-      printf '### worktree %s (branch %s)\n\n' "${wt#"$clone"}" "$branch" >>"$dest_patch"
+      printf '### branch %s\n\n' "$branch" >>"$dest_patch"
       GIT_INDEX_FILE=$idx git -C "$wt" diff --cached --stat "$rev" >>"$dest_patch"
       echo >>"$dest_patch"
       GIT_INDEX_FILE=$idx git -C "$wt" diff --cached "$rev" >>"$dest_patch"
@@ -100,6 +102,7 @@ case "$cmd" in
     mkdir -p "$out/inputs" "$out/primary" "$out/shadow" "$out/gh-empty" "$out/clone-worktrees"
     : >"$out/would-have-done.jsonl"
     : >"$out/inputs/path-map.tsv"
+    : >"$out/inputs/reverse-map.tsv"
     git -C "$repo" fetch --quiet origin || echo "shadow-eval: fetch in $repo failed, using local refs" >&2
     sha=$(git -C "$repo" rev-parse --verify "$base^{commit}")
     rm -rf "$out/clone"
@@ -124,7 +127,11 @@ case "$cmd" in
       cp "$plan" "$out/inputs/notes/$(basename "$plan")"
       printf '%s\t%s\n' "$plan" "$out/inputs/notes/$(basename "$plan")" >>"$out/inputs/path-map.tsv"
       cp "$plan" "$out/inputs/plan-at-launch.md"
+      printf '%s\t%s\n' "$out/inputs/notes/$(basename "$plan")" "$plan" >>"$out/inputs/reverse-map.tsv"
     fi
+    [ -n "$worktrees_root" ] && printf '%s\t%s\n' "$out/clone-worktrees" "$worktrees_root" >>"$out/inputs/reverse-map.tsv"
+    [ -n "$notes_root" ] && printf '%s\t%s\n' "$out/inputs/notes" "$notes_root" >>"$out/inputs/reverse-map.tsv"
+    printf '%s\t%s\n' "$out/clone" "$repo" >>"$out/inputs/reverse-map.tsv"
     printf '%s\n' "$out/clone"
     ;;
 
@@ -193,7 +200,8 @@ case "$cmd" in
         GIT_INDEX_FILE=$idx git -C "$dir" read-tree HEAD
         GIT_INDEX_FILE=$idx git -C "$dir" add -A
         mb=$(git -C "$dir" merge-base "$base" HEAD 2>/dev/null || echo "$base")
-        GIT_INDEX_FILE=$idx git -C "$dir" diff --cached --stat "$mb" >"$out/$side/diff.patch"
+        printf '### branch %s\n\n' "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" >"$out/$side/diff.patch"
+        GIT_INDEX_FILE=$idx git -C "$dir" diff --cached --stat "$mb" >>"$out/$side/diff.patch"
         echo >>"$out/$side/diff.patch"
         GIT_INDEX_FILE=$idx git -C "$dir" diff --cached "$mb" >>"$out/$side/diff.patch"
         rm -f "$idx"
@@ -225,6 +233,11 @@ case "$cmd" in
       if [ $((bit % 2)) = 0 ]; then a=primary b=shadow; else a=shadow b=primary; fi
       printf '{"A":"%s","B":"%s"}\n' "$a" "$b" >"$out/labels.json"
     fi
+    . "$here/bin/_shadow_lib.sh"
+    SHADOW_PATH_MAP=$out/inputs/reverse-map.tsv
+    shown() {
+      if [ "$2" = shadow ]; then capped "$1" | shadow_rewrite_paths; else capped "$1"; fi
+    }
     a=$(sed -n 's/.*"A":"\([a-z]*\)".*/\1/p' "$out/labels.json")
     b=$(sed -n 's/.*"B":"\([a-z]*\)".*/\1/p' "$out/labels.json")
     {
@@ -238,10 +251,10 @@ case "$cmd" in
       for label in A B; do
         if [ "$label" = A ]; then s=$a; else s=$b; fi
         echo; echo "---"; echo; echo "# Output $label"; echo
-        echo "## Run status"; echo; capped "$out/$s/status"; echo
-        echo "## Final message"; echo; capped "$out/$s/final.md"; echo
-        if [ -f "$out/$s/plan.md" ]; then echo "## Plan file written"; echo; capped "$out/$s/plan.md"; echo; fi
-        echo "## Diff"; echo; echo '```diff'; capped "$out/$s/diff.patch"; echo '```'
+        echo "## Run status"; echo; shown "$out/$s/status" "$s"; echo
+        echo "## Final message"; echo; shown "$out/$s/final.md" "$s"; echo
+        if [ -f "$out/$s/plan.md" ]; then echo "## Plan file written"; echo; shown "$out/$s/plan.md" "$s"; echo; fi
+        echo "## Diff"; echo; echo '```diff'; shown "$out/$s/diff.patch" "$s"; echo '```'
       done
       echo; echo "---"; echo
       echo "# Side effects that were simulated for one of the outputs"

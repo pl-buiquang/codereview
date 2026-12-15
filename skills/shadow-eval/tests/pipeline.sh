@@ -16,7 +16,7 @@ git remote set-head origin main >/dev/null 2>&1 || git symbolic-ref refs/remotes
 echo plan >"$tmp/plan.md"
 out="$tmp/eval"
 
-clone=$("$here/scripts/shadow-eval.sh" prepare --repo "$tmp/main" --base origin/main --out "$out" --plan "$tmp/plan.md")
+clone=$("$here/scripts/shadow-eval.sh" prepare --repo "$tmp/main" --base origin/main --out "$out" --plan "$tmp/plan.md" --worktrees-root "$tmp/worktrees" --notes-root "$tmp/notes")
 [ "$clone" = "$out/clone" ] && ok "prepare prints the clone" || ko "prepare printed $clone"
 [ "$(git -C "$clone" rev-parse HEAD)" = "$(git -C "$tmp/main" rev-parse origin/main)" ] && ok "clone at base" || ko "clone not at base"
 git -C "$clone" rev-parse --verify --quiet origin/main >/dev/null && ok "origin/main mirrored in the clone" || ko "origin/main missing in clone"
@@ -42,9 +42,13 @@ echo "done" >"$tmp/final.md"
 grep -q "+three" "$out/primary/diff.patch" && ok "capture diffs the primary worktree" || ko "capture diff"
 
 echo "do the task" >"$tmp/task.md"
+printf 'Worked in %s on %s/inputs/notes/plan.md\n' "$out/clone-worktrees/wt" "$out" >"$out/shadow/final.md"
 "$here/scripts/shadow-eval.sh" oracle-input --out "$out" --task-file "$tmp/task.md" >/dev/null
 grep -q '"A":"\(primary\|shadow\)","B":"\(primary\|shadow\)"' "$out/labels.json" && ok "labels written" || ko "labels"
 grep -q "# Output A" "$out/oracle-input.md" && grep -q "# Output B" "$out/oracle-input.md" && ok "oracle input has A and B" || ko "oracle input"
+if grep -q "$out" "$out/oracle-input.md"; then ko "scratch paths leak into the oracle input"; else ok "no scratch path in the oracle input"; fi
+grep -q "Worked in $tmp/worktrees/wt on $tmp/main/../plan.md\|Worked in $tmp/worktrees/wt on $tmp/plan.md" "$out/oracle-input.md" && ok "shadow paths mapped back to real ones" || ko "reverse map: $(grep 'Worked in' "$out/oracle-input.md")"
+grep -c '^### branch ' "$out/oracle-input.md" | grep -q '^2$' && ok "same diff headers on both sides" || ko "diff headers differ"
 cp "$out/labels.json" "$tmp/labels1"
 "$here/scripts/shadow-eval.sh" oracle-input --out "$out" --task-file "$tmp/task.md" >/dev/null
 cmp -s "$tmp/labels1" "$out/labels.json" && ok "labels stable across rebuilds" || ko "labels changed"
