@@ -65,6 +65,9 @@ Each area has a page under [`docs/features/`](docs/features/).
   refine the plan in an agent session, implement it into a draft PR, draw a PR or a plan as one
   visual HTML explainer (the PR's opens inside its review).
   → [routines](docs/features/routines.md)
+- **Shadow evaluation** — re-run selected routines on another harness (Codex by default) in a sandboxed
+  clone, have two reviewers compare both outputs blind and read one merged summary; also a standalone
+  `/shadow-eval` skill. → [shadow evaluation](docs/features/shadow-eval.md)
 - **`cr` CLI and deep links** — script the same database from a terminal; `codereview://` links.
   → [CLI](docs/features/cli.md)
 - **`cr worker`** — a daemon exposing this machine's AI harnesses over HTTP+SSE (unix socket or
@@ -222,7 +225,7 @@ src/                       # React frontend
   lib/                     # api.ts (the typed invoke boundary), diff helpers, settings, themes
   store.ts                 # Zustand UI state
 docs/                      # features/, adr/, signing.md
-skills/                    # Claude Code skills (local-review, board)
+skills/                    # Claude Code skills (local-review, board, shadow-eval)
 ```
 
 **Data model** (SQLite): `repository → target (local | github_pr) → review → comment`. A `target`

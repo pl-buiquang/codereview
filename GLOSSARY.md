@@ -73,6 +73,13 @@ Glossary of domain terms used in this app.
   records inside a remote run instead of writing to a database; the client applies them when it
   mirrors the run and acknowledges them. Reads inside a remote run come from the run's context snapshot.
 
+- **Shadow run / shadow evaluation** — a second run of a routine, with the same prompt, on another profile in
+  a throwaway clone with its side effects recorded instead of executed; the evaluation compares it with the
+  **primary** (the run whose output is actually used). See `docs/features/shadow-eval.md`.
+- **Oracle** — one of the two reviewers of a shadow evaluation; it compares the outputs blind, as A and B.
+- **Merger** — the oracle profile that unblinds A and B and writes the evaluation's summary.
+- **Would-have-done log** — `would-have-done.jsonl`: the writes the shadow's stand-ins recorded instead of running.
+
 ## Reviews
 
 - **Target** — the thing being reviewed: a GitHub PR, or a pair of local branches (a virtual
