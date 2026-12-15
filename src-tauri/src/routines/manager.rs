@@ -82,6 +82,8 @@ pub struct RoutineRun {
     pub ended_at: Option<String>,
     /// When the user looked at the finished run; `None` while it is unseen.
     pub seen_at: Option<String>,
+    pub eval_id: Option<i64>,
+    pub eval_role: Option<String>,
 }
 
 const RUN_SELECT: &str =
@@ -118,6 +120,8 @@ impl RoutineRun {
             started_at: row.get("started_at")?,
             ended_at: row.get("ended_at")?,
             seen_at: row.get("seen_at")?,
+            eval_id: row.get("eval_id")?,
+            eval_role: row.get("eval_role")?,
         })
     }
 }
@@ -145,7 +149,7 @@ pub fn active_run(
     Ok(conn
         .query_row(
             &format!(
-                "{RUN_SELECT} WHERE r.routine_id = ?1 AND r.context_key = ?2 AND r.status IN ('queued', 'running')"
+                "{RUN_SELECT} WHERE r.routine_id = ?1 AND r.context_key = ?2 AND r.status IN ('queued', 'running') AND r.eval_role IS NULL"
             ),
             params![routine_id, context_key],
             RoutineRun::from_row,
@@ -160,6 +164,7 @@ pub struct RunFilter {
     pub routine_id: Option<i64>,
     pub context_key: Option<String>,
     pub limit: Option<i64>,
+    pub include_eval: bool,
 }
 
 pub fn list_runs(conn: &Connection, f: &RunFilter) -> AppResult<Vec<RoutineRun>> {
@@ -177,6 +182,9 @@ pub fn list_runs(conn: &Connection, f: &RunFilter) -> AppResult<Vec<RoutineRun>>
     if let Some(key) = &f.context_key {
         sql.push_str(" AND r.context_key = ?");
         args.push(key.clone().into());
+    }
+    if !f.include_eval {
+        sql.push_str(" AND r.eval_role IS NULL");
     }
     sql.push_str(" ORDER BY r.id DESC LIMIT ?");
     args.push(f.limit.unwrap_or(200).clamp(1, 1000).into());
@@ -199,7 +207,7 @@ pub struct RunEvent {
 
 /// Finished runs that notify until seen: every routine's failed, timed-out or needs-attention runs,
 /// plus successful AI review runs. Newest first.
-const UNSEEN_WHERE: &str = "r.seen_at IS NULL AND r.ended_at IS NOT NULL
+const UNSEEN_WHERE: &str = "r.seen_at IS NULL AND r.ended_at IS NOT NULL AND r.eval_role IS NULL
      AND (r.status IN ('needs_attention', 'error', 'timeout') OR (r.status = 'ok' AND ro.handler = 'ai_review'))";
 
 pub fn unseen_runs(conn: &Connection) -> AppResult<Vec<RoutineRun>> {
@@ -431,6 +439,42 @@ impl RoutineManager {
         run
     }
 
+    pub(crate) fn launch_eval_run(
+        &self,
+        app: &AppHandle,
+        routine: &Routine,
+        primary: &RoutineRun,
+        model: &str,
+        eval_id: i64,
+        role: &str,
+    ) -> AppResult<RoutineRun> {
+        let db = app.state::<Db>();
+        let id = {
+            let conn = db.0.lock().unwrap();
+            conn.execute(
+                "INSERT INTO routine_run
+                   (routine_id, context_type, context_key, context_label, context_json, status, note, model, queued_at, eval_id, eval_role)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    routine.id,
+                    primary.context_type,
+                    primary.context_key,
+                    primary.context_label,
+                    serde_json::to_string(&primary.context).unwrap_or_default(),
+                    if role == crate::shadow_eval::ROLE_SHADOW { primary.note.as_str() } else { "" },
+                    model,
+                    now(),
+                    eval_id,
+                    role
+                ],
+            )?;
+            conn.last_insert_rowid()
+        };
+        self.engine(app).submit(id);
+        let run = get_run(&db.0.lock().unwrap(), id);
+        run
+    }
+
     /// Start queued runs while below the concurrency cap.
     pub fn pump(&self, app: &AppHandle) {
         self.engine(app).pump();
@@ -440,6 +484,9 @@ impl RoutineManager {
     pub fn stop(&self, app: &AppHandle, run_id: i64) -> AppResult<()> {
         if self.stop_remote(app, run_id)? {
             return Ok(());
+        }
+        for sibling in crate::shadow_eval::cancel_for_run(app, run_id) {
+            let _ = self.engine(app).stop(sibling);
         }
         self.engine(app).stop(run_id)
     }
@@ -720,6 +767,54 @@ impl AppSink {
     }
 }
 
+impl AppSink {
+    fn prepare_review(
+        &self,
+        run: &RoutineRun,
+        routine: &Routine,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<Option<Prepared>, String> {
+        let app = &self.app;
+        let db = app.state::<Db>();
+        let (req, resolved) = {
+            let conn = db.0.lock().unwrap();
+            let req = crate::shadow_eval::review_request(&conn, run)
+                .map_err(|e| e.to_string())?
+                .ok_or("not an evaluation review run")?;
+            let resolved = profiles::resolve(&conn, &[req.profile_id]);
+            let _ = conn.execute(
+                "UPDATE routine_run SET harness = ?1 WHERE id = ?2",
+                params![resolved.harness.id(), run.id],
+            );
+            (req, resolved)
+        };
+        if stopped() {
+            return Ok(None);
+        }
+        let harness = resolved.harness;
+        let prep = handlers::Prep {
+            cwd: Some(req.cwd.clone()),
+            ..Default::default()
+        };
+        let mut prepared = build_prepared(
+            harness,
+            harness.settings_args(&resolved.settings),
+            routine,
+            &prep,
+            req.cwd,
+            resolved.model_for(&run.model),
+            new_session_id(),
+            String::new(),
+            req.prompt,
+            &app.state::<DbPath>().0,
+            handlers::usage_tag(routine, run, harness.id()),
+        );
+        prepared.access = crate::ai::Access::ReadOnly;
+        log::info!(target: "routines", "run {}: starting {} ({})", run.id, routine.key, run.eval_role.as_deref().unwrap_or(""));
+        Ok(Some(prepared))
+    }
+}
+
 impl EventSink for AppSink {
     fn queued(&self, id: i64) {
         emit_updated(&self.app, id, "queued");
@@ -756,15 +851,29 @@ impl EventSink for AppSink {
     fn prepare(&self, id: i64, stopped: &dyn Fn() -> bool) -> Result<Option<Prepared>, String> {
         let app = &self.app;
         let (run, routine) = self.load(id).map_err(|e| e.to_string())?;
+        if run.eval_role.is_some()
+            && run.eval_role.as_deref() != Some(crate::shadow_eval::ROLE_SHADOW)
+        {
+            return self.prepare_review(&run, &routine, stopped);
+        }
+        let shadow = {
+            let db = app.state::<Db>();
+            let conn = db.0.lock().unwrap();
+            crate::shadow_eval::ShadowPrep::load(&conn, &run).map_err(|e| e.to_string())?
+        };
         let resolved = context::resolve(app, &routine, &run.context).map_err(|e| e.to_string())?;
         if stopped() {
             return Ok(None);
         }
         let prep = handlers::prepare(app, &routine, &run).map_err(|e| e.to_string())?;
-        let cwd = prep.cwd.clone().unwrap_or_else(|| resolved.cwd.clone());
-        let vars: Vec<(&str, &str)> = resolved
-            .vars
+        let main_cwd = prep.cwd.clone().unwrap_or_else(|| resolved.cwd.clone());
+        let cwd = shadow
+            .as_ref()
+            .map_or_else(|| main_cwd.clone(), |s| s.cwd());
+        let shadow_vars = shadow.as_ref().map(|s| s.vars()).unwrap_or_default();
+        let vars: Vec<(&str, &str)> = shadow_vars
             .iter()
+            .chain(&resolved.vars)
             .chain(&prep.vars)
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
@@ -787,24 +896,33 @@ impl EventSink for AppSink {
                 run.note.trim()
             ));
         }
+        let (system, prompt) = match &shadow {
+            Some(s) => (s.rewrite(&system, &main_cwd), s.rewrite(&prompt, &main_cwd)),
+            None => {
+                let db = app.state::<Db>();
+                crate::shadow_eval::record_task(&db.0.lock().unwrap(), &run, &system, &prompt);
+                (system, prompt)
+            }
+        };
         let (model, harness, profile_args) = {
             let db = app.state::<Db>();
             let conn = db.0.lock().unwrap();
-            let resolved = profiles::resolve_routine(&conn, routine.profile_id);
+            let profile_id = shadow.as_ref().map_or(routine.profile_id, |s| s.profile_id);
+            let resolved = profiles::resolve_routine(&conn, profile_id);
             let harness = resolved.harness;
             let _ = conn.execute(
                 "UPDATE routine_run SET harness = ?1 WHERE id = ?2",
                 params![harness.id(), run.id],
             );
-            (
-                handlers::effective_model(&conn, &run, &routine),
-                harness,
-                harness.settings_args(&resolved.settings),
-            )
+            let model = match &shadow {
+                Some(_) => resolved.model_for(&run.model),
+                None => handlers::effective_model(&conn, &run, &routine),
+            };
+            (model, harness, harness.settings_args(&resolved.settings))
         };
 
         log::info!(target: "routines", "run {}: starting {} on {}", run.id, routine.key, run.context_label);
-        Ok(Some(build_prepared(
+        let mut prepared = build_prepared(
             harness,
             profile_args,
             &routine,
@@ -816,7 +934,11 @@ impl EventSink for AppSink {
             prompt,
             &app.state::<DbPath>().0,
             handlers::usage_tag(&routine, &run, harness.id()),
-        )))
+        );
+        if let Some(s) = &shadow {
+            s.harden(&mut prepared).map_err(|e| e.to_string())?;
+        }
+        Ok(Some(prepared))
     }
 
     fn adopt(&self, id: i64) -> Option<Duration> {
@@ -839,14 +961,22 @@ pub(super) fn run_finished(
     fin: &Finished,
 ) {
     let error = fin.error.as_deref();
+    let eval_run = loaded
+        .as_ref()
+        .is_some_and(|(run, _)| crate::shadow_eval::is_eval_run(run));
     if !fin.shutting_down {
-        if let Some((run, routine)) = &loaded {
+        if let (Some((run, routine)), false) = (&loaded, eval_run) {
             handlers::finish(app, routine, run, fin.status, &fin.text, error, &fin.usage);
         }
         emit_updated(app, id, fin.status);
+        if let Some((run, _)) = &loaded {
+            if let Ok(settled) = get_run(&app.state::<Db>().0.lock().unwrap(), run.id) {
+                crate::shadow_eval::on_run_finished(app, &settled, fin);
+            }
+        }
         if let (Some((run, routine)), true) = (
             &loaded,
-            matches!(fin.status, "ok" | "needs_attention" | "error" | "timeout"),
+            !eval_run && matches!(fin.status, "ok" | "needs_attention" | "error" | "timeout"),
         ) {
             // The board overview is a refresh button, not a task worth a banner.
             if !(routine.handler.as_deref() == Some("overview") && fin.status == "ok") {
@@ -865,8 +995,10 @@ pub(super) fn run_finished(
         let harness = {
             let db = app.state::<Db>();
             let conn = db.0.lock().unwrap();
-            profiles::resolve_routine(&conn, routine.profile_id)
-                .harness
+            get_run(&conn, run.id)
+                .ok()
+                .and_then(|r| crate::ai::harness_by_id(&r.harness))
+                .unwrap_or_else(|| profiles::resolve_routine(&conn, routine.profile_id).harness)
                 .id()
         };
         let mut tag = handlers::usage_tag(routine, run, harness).host(run.host_id);

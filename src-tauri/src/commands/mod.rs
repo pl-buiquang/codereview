@@ -22,6 +22,7 @@ pub mod repo_sync;
 pub mod review;
 pub mod routines;
 pub mod sessions;
+pub mod shadow_eval;
 pub mod stack_rebase;
 pub mod sync;
 pub mod theme;

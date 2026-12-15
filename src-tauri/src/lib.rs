@@ -34,6 +34,7 @@ pub mod routines;
 pub mod run_engine;
 pub mod run_usage;
 pub mod session_summaries;
+pub mod shadow_eval;
 pub mod stack_rebase;
 pub mod sync;
 pub mod terminal;
@@ -250,6 +251,7 @@ pub fn run() {
             routines::adopt_builtin_keys(&conn)?;
             routines::adopt_prompt_overrides(&conn)?;
             routines::manager::mark_interrupted(&conn, &db_path)?;
+            shadow_eval::settle_interrupted(&conn)?;
             app.manage(Db(Mutex::new(conn)));
             ai_usage::init(app.handle().clone());
             app.manage(db::DbPath(db_path.clone()));
@@ -351,6 +353,11 @@ pub fn run() {
             commands::routines::routine_run_events,
             commands::routines::routine_run_stop,
             commands::routines::routine_run_relaunch,
+            commands::shadow_eval::shadow_eval_list,
+            commands::shadow_eval::shadow_eval_get,
+            commands::shadow_eval::shadow_eval_delete,
+            commands::shadow_eval::shadow_eval_settings_get,
+            commands::shadow_eval::shadow_eval_settings_set,
             commands::routines::routine_max_concurrency,
             commands::routines::routine_set_max_concurrency,
             commands::routines::routine_settings,

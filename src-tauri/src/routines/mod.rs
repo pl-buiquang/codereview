@@ -215,6 +215,20 @@ pub fn get(conn: &Connection, id: i64) -> AppResult<Routine> {
     })
 }
 
+pub fn by_key(conn: &Connection, key: &str) -> AppResult<Routine> {
+    conn.query_row(
+        "SELECT * FROM routine WHERE key = ?1",
+        params![key],
+        Routine::from_row,
+    )
+    .map_err(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => {
+            AppError::Other(format!("routine `{key}` not found"))
+        }
+        other => other.into(),
+    })
+}
+
 pub fn list(conn: &Connection) -> AppResult<Vec<Routine>> {
     let mut stmt =
         conn.prepare("SELECT * FROM routine ORDER BY builtin DESC, name COLLATE NOCASE")?;
@@ -456,6 +470,8 @@ const fn ai_review(
     }
 }
 
+const EVAL_TOOLS: &[&str] = &["Read", "Grep", "Glob"];
+
 pub const DEFAULTS: &[Defaults] = &[
     Defaults {
         key: BABYSIT_KEY,
@@ -609,6 +625,36 @@ pub const DEFAULTS: &[Defaults] = &[
         extra_args: &[],
         timeout_min: 30,
         handler: Some(crate::explainer::PLAN_HANDLER),
+    },
+    Defaults {
+        key: crate::shadow_eval::ORACLE_KEY,
+        name: "Shadow eval: oracle",
+        description: "Compares a routine's output with its shadow run's, blind (A/B), for shadow evaluation. Started by the app, never from a menu.",
+        context_type: "eval",
+        prompt_template: "",
+        system_prompt: "",
+        system_prompt_mode: "append",
+        needs_worktree: false,
+        permission_mode: "default",
+        allowed_tools: EVAL_TOOLS,
+        extra_args: &[],
+        timeout_min: 30,
+        handler: Some(crate::shadow_eval::ORACLE_KEY),
+    },
+    Defaults {
+        key: crate::shadow_eval::MERGE_KEY,
+        name: "Shadow eval: merge",
+        description: "Merges the two oracle reviews of a shadow evaluation into one summary. Started by the app, never from a menu.",
+        context_type: "eval",
+        prompt_template: "",
+        system_prompt: "",
+        system_prompt_mode: "append",
+        needs_worktree: false,
+        permission_mode: "default",
+        allowed_tools: EVAL_TOOLS,
+        extra_args: &[],
+        timeout_min: 30,
+        handler: Some(crate::shadow_eval::MERGE_KEY),
     },
     ai_review("ai_review_explain", "Explain changes", "Headless `/local-review --explain`: one explanatory comment per change. A reading aid, not a review; never touches the focus.", "/local-review {{review_id}} --explain", crate::commands::ai_review::TOOLS),
     ai_review("ai_review_normal", "AI review", "Headless `/local-review --depth normal`: Standards + Spec critique and static test coverage. Findings get a severity, replace the previous run's and raise focus tiers.", "/local-review {{review_id}} --depth normal", crate::commands::ai_review::TOOLS),
@@ -1124,7 +1170,7 @@ pub fn save(conn: &Connection, input: RoutineInput) -> AppResult<Routine> {
 pub fn babysit_active(conn: &Connection, context_key: &str) -> bool {
     conn.query_row(
         "SELECT 1 FROM routine_run r JOIN routine ro ON ro.id = r.routine_id
-         WHERE ro.key = ?1 AND r.context_key = ?2 AND r.status IN ('queued', 'running')",
+         WHERE ro.key = ?1 AND r.context_key = ?2 AND r.status IN ('queued', 'running') AND r.eval_role IS NULL",
         params![BABYSIT_KEY, context_key],
         |_| Ok(()),
     )

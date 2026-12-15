@@ -119,9 +119,12 @@ pub fn launch(
     }
     guards::check(&db.0.lock().unwrap(), routine, &light)?;
     handlers::pre_launch(app, routine, context, &light, model)?;
-    app.state::<RoutineManager>()
+    let run = app
+        .state::<RoutineManager>()
         .launch(app, routine, context, &light, note.trim(), model.trim())
-        .inspect_err(|e| handlers::rollback(app, routine, context, &e.to_string()))
+        .inspect_err(|e| handlers::rollback(app, routine, context, &e.to_string()))?;
+    crate::shadow_eval::on_launch(app, routine, context, &run);
+    Ok(run)
 }
 
 /// The built-in routine with this key.

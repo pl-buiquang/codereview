@@ -194,7 +194,7 @@ fn explainer_target(
 }
 
 /// The plan file linked to an issue card.
-fn linked_plan_path(conn: &Connection, card_id: &str) -> AppResult<PathBuf> {
+pub(crate) fn linked_plan_path(conn: &Connection, card_id: &str) -> AppResult<PathBuf> {
     let meta = board::board_meta_list_impl(conn, card_id)?;
     let plan = crate::commands::issue_session::linked_plan(&meta).ok_or_else(|| {
         AppError::Other("no plan is linked to this issue: run Plan issue first".into())
