@@ -134,7 +134,8 @@ fn review(
 
 pub fn finished(app: &AppHandle, run: Option<&RoutineRun>, fin: &Finished) -> bool {
     let Some(run) = run else { return false };
-    if let Ok(settled) = manager::get_run(&app.db().lock().unwrap(), run.id) {
+    let settled = manager::get_run(&app.db().lock().unwrap(), run.id);
+    if let Ok(settled) = settled {
         on_run_finished(app, &settled, fin);
     }
     run.eval_role.is_some()

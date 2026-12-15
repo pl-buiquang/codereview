@@ -165,7 +165,7 @@ pub fn routine_run_get(run_id: i64, db: State<Db>) -> AppResult<RoutineRun> {
 }
 
 /// Finished runs the sidebar badge shows until they are seen.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn routine_run_unseen(db: State<Db>) -> AppResult<Vec<RoutineRun>> {
     manager::unseen_runs(&db.0.lock().unwrap())
 }
