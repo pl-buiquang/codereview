@@ -251,7 +251,9 @@ pub fn run() {
             routines::adopt_builtin_keys(&conn)?;
             routines::adopt_prompt_overrides(&conn)?;
             routines::manager::mark_interrupted(&conn, &db_path)?;
-            shadow_eval::settle_interrupted(&conn)?;
+            if let Err(e) = shadow_eval::settle_interrupted(&conn) {
+                log::warn!(target: "shadow_eval", "settling interrupted evaluations failed: {e}");
+            }
             app.manage(Db(Mutex::new(conn)));
             ai_usage::init(app.handle().clone());
             app.manage(db::DbPath(db_path.clone()));
