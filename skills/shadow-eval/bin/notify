@@ -1,0 +1,4 @@
+#!/bin/sh
+. "$(dirname "$0")/_shadow_lib.sh"
+shadow_simulated notify "$@"
+exit 0

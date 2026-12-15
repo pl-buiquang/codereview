@@ -1,0 +1,65 @@
+#!/bin/sh
+. "$(dirname "$0")/_shadow_lib.sh"
+
+real=${SHADOW_REAL_GH:-$(shadow_real gh)} || shadow_denied gh "$@"
+
+pass() {
+  shadow_log passed gh "$@"
+  if [ -n "${SHADOW_REAL_GH_TOKEN:-}" ]; then
+    GH_TOKEN=$SHADOW_REAL_GH_TOKEN
+    export GH_TOKEN
+  fi
+  if [ -n "${SHADOW_REAL_GH_CONFIG_DIR:-}" ]; then
+    GH_CONFIG_DIR=$SHADOW_REAL_GH_CONFIG_DIR exec "$real" "$@"
+  fi
+  env -u GH_CONFIG_DIR "$real" "$@"
+  exit $?
+}
+
+api_is_read() {
+  shift
+  graphql=0
+  method=GET
+  fields=0
+  mutation=0
+  prev=""
+  for a in "$@"; do
+    case "$prev" in
+      -X|--method) method=$a ;;
+    esac
+    case "$a" in
+      graphql) graphql=1 ;;
+      -X?*) method=${a#-X} ;;
+      --method=*) method=${a#--method=} ;;
+      -f|-F|--field|--raw-field|--field=*|--raw-field=*|-f?*|-F?*) fields=1 ;;
+      --input|--input=*) return 1 ;;
+    esac
+    case "$a" in
+      *mutation*) mutation=1 ;;
+    esac
+    prev=$a
+  done
+  method=$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')
+  if [ "$graphql" = 1 ]; then
+    [ "$mutation" = 0 ]
+    return
+  fi
+  [ "$method" = GET ] && [ "$fields" = 0 ]
+}
+
+case "$1 ${2:-}" in
+  "issue view"|"issue list"|"issue status"|"pr view"|"pr list"|"pr diff"|"pr checks"|"pr status"|"repo view"|"repo list"|"run view"|"run list"|"workflow view"|"workflow list"|"release view"|"release list"|"label list"|"auth status"|"search "*)
+    pass "$@" ;;
+  "api "*)
+    if api_is_read "$@"; then pass "$@"; fi
+    shadow_denied gh "$@" ;;
+  "pr create"*)
+    shadow_simulated gh "$@"
+    echo "shadow://simulated/pull/0"
+    exit 0 ;;
+  "pr "*|"issue "*|"repo "*|"release "*|"label "*|"run "*|"workflow "*|"gist "*)
+    shadow_simulated gh "$@"
+    exit 0 ;;
+  *)
+    shadow_denied gh "$@" ;;
+esac

@@ -1,0 +1,43 @@
+#!/bin/sh
+. "$(dirname "$0")/_shadow_lib.sh"
+
+real=${SHADOW_REAL_CR:-$(shadow_real cr)} || { shadow_simulated cr "$@"; exit 0; }
+
+first=""
+second=""
+for a in "$@"; do
+  case "$a" in
+    -o|--output|-o?*|--output=*) shadow_simulated cr "$@"; exit 0 ;;
+    -*) ;;
+    *)
+      if [ -z "$first" ]; then first=$a
+      elif [ -z "$second" ]; then second=$a
+      fi ;;
+  esac
+done
+
+case "$first" in
+  list|show|diff|info|export) read_only=1 ;;
+  *)
+    case "$second" in
+      list|show) read_only=1 ;;
+      *) read_only=0 ;;
+    esac ;;
+esac
+
+if [ "$read_only" = 0 ]; then
+  shadow_simulated cr "$@"
+  exit 0
+fi
+
+shadow_log passed cr "$@"
+out=$(mktemp "${TMPDIR:-/tmp}/shadow-cr.XXXXXX")
+if [ -n "${SHADOW_REAL_DB:-}" ]; then
+  CODEREVIEW_DB=$SHADOW_REAL_DB "$real" "$@" >"$out"
+else
+  env -u CODEREVIEW_DB "$real" "$@" >"$out"
+fi
+status=$?
+shadow_rewrite_paths <"$out"
+rm -f "$out"
+exit $status
