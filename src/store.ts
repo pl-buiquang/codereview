@@ -12,7 +12,7 @@ export type HomeSection =
   | "worktrees"
   | "repositories";
 
-export type SessionsTab = "terminal" | "routines" | "config";
+export type SessionsTab = "terminal" | "routines" | "evaluations" | "config";
 
 export interface Tab {
   id: string;
@@ -161,6 +161,9 @@ interface UIState {
   showRoutineRun: (runId: number) => void;
   /** Open Sessions → Config (the routines editor). */
   showRoutinesConfig: () => void;
+  evaluationFocus: number | null;
+  showEvaluation: (id: number) => void;
+  clearEvaluationFocus: () => void;
   clearRoutineRunFocus: () => void;
   showBoardCard: (cardId: string) => void;
   /** Open Inbox → Conversations on a PR's unresolved threads (bots included). */
@@ -237,6 +240,16 @@ export const useUIStore = create<UIState>()(
         }),
       showRoutinesConfig: () =>
         set({ homeSection: "sessions", homeRepoId: null, activeTabId: HOME_TAB.id, sessionsTab: "config" }),
+      evaluationFocus: null,
+      showEvaluation: (id) =>
+        set({
+          homeSection: "sessions",
+          homeRepoId: null,
+          activeTabId: HOME_TAB.id,
+          sessionsTab: "evaluations",
+          evaluationFocus: id,
+        }),
+      clearEvaluationFocus: () => set({ evaluationFocus: null }),
       clearRoutineRunFocus: () => set({ routineRunFocus: null }),
       graphFocus: null,
 

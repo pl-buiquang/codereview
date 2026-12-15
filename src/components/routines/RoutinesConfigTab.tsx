@@ -200,7 +200,7 @@ export function RoutinesConfigTab() {
 
   const list = routines.data ?? [];
   const plain = list.filter((r) => r.kind === "plain");
-  const system = list.filter((r) => r.kind === "system");
+  const system = list.filter((r) => r.kind === "system" && (r.context_type as string) !== "eval");
   const profileList = profiles.data ?? [];
   useEffect(() => {
     if (!draft && plain.length > 0) {

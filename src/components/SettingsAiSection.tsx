@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useSettingsStore } from "../lib/settings";
 import { AiProfilesSection } from "./SettingsAiProfiles";
+import { ShadowEvalSection } from "./SettingsShadowEval";
 import { useUIStore } from "../store";
 import { toast } from "../lib/toast";
 import type { PromptInfo } from "../lib/types";
@@ -100,6 +101,8 @@ export function AiSection() {
       </section>
 
       <AiProfilesSection />
+
+      <ShadowEvalSection />
 
       <section className="settings-group">
         <h3>opencode models</h3>

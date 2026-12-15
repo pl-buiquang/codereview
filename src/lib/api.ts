@@ -65,6 +65,9 @@ import type {
   RoutineRun,
   RoutineRunEvent,
   RoutineRunFilter,
+  ShadowEval,
+  ShadowEvalConfig,
+  ShadowEvalSettings,
   RoutineSettings,
   PrSummary,
   PrThread,
@@ -215,6 +218,12 @@ export const api = {
   routineMaxConcurrency: () => invoke<number>("routine_max_concurrency"),
   routineSetMaxConcurrency: (n: number) => invoke<void>("routine_set_max_concurrency", { n }),
   routineSettings: () => invoke<RoutineSettings>("routine_settings"),
+  shadowEvalList: (limit?: number) => invoke<ShadowEval[]>("shadow_eval_list", { limit: limit ?? null }),
+  shadowEvalGet: (id: number) => invoke<ShadowEval>("shadow_eval_get", { id }),
+  shadowEvalDelete: (id: number) => invoke<void>("shadow_eval_delete", { id }),
+  shadowEvalSettings: () => invoke<ShadowEvalConfig>("shadow_eval_settings_get"),
+  shadowEvalSetSettings: (settings: ShadowEvalSettings) =>
+    invoke<ShadowEvalSettings>("shadow_eval_settings_set", { settings }),
   routineSetSettings: (settings: RoutineSettings) => invoke<void>("routine_set_settings", { settings }),
 
   // AI usage log

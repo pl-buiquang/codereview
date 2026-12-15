@@ -1328,6 +1328,63 @@ export interface RoutineRun {
   ended_at: string | null;
   /** When the user looked at the finished run; null while unseen. */
   seen_at: string | null;
+  eval_id: number | null;
+  eval_role: EvalRole | null;
+}
+
+export type EvalRole = "shadow" | "oracle_a" | "oracle_b" | "merge";
+
+export type ShadowEvalStatus = "running" | "evaluating" | "merging" | "done" | "failed" | "cancelled";
+
+export interface EvalRunRef {
+  role: EvalRole | "primary";
+  run_id: number;
+  status: RoutineRunStatus;
+  harness: string;
+  model: string;
+  cost_usd: number;
+  started_at: string | null;
+  ended_at: string | null;
+}
+
+export interface ShadowEval {
+  id: number;
+  primary_run_id: number;
+  shadow_run_id: number | null;
+  routine_key: string;
+  context_label: string;
+  adapter: "diff" | "plan_file" | "final_text";
+  status: ShadowEvalStatus;
+  error: string | null;
+  labels: { A: "primary" | "shadow"; B: "primary" | "shadow" } | null;
+  scratch_dir: string;
+  base_sha: string | null;
+  shadow_profile_id: number | null;
+  shadow_model: string;
+  oracle_a_profile_id: number | null;
+  oracle_b_profile_id: number | null;
+  merger: "a" | "b";
+  summary_md: string | null;
+  verdict: string | null;
+  created_at: string;
+  finished_at: string | null;
+  runs: EvalRunRef[];
+}
+
+export interface ShadowEvalSettings {
+  enabled: boolean;
+  shadow_profile_id: number | null;
+  shadow_model: string;
+  oracle_a_profile_id: number | null;
+  oracle_b_profile_id: number | null;
+  merger: "a" | "b";
+  routine_keys: string[];
+}
+
+export interface ShadowEvalConfig {
+  settings: ShadowEvalSettings;
+  routines: { key: string; name: string }[];
+  scratch_root: string;
 }
 
 export interface RoutineOption {
@@ -1347,6 +1404,7 @@ export interface RoutineRunFilter {
   routine_id?: number;
   context_key?: string;
   limit?: number;
+  include_eval?: boolean;
 }
 
 /** One stream line of a run; `json` is the raw line, `norm` its harness-neutral form (null for runs recorded before it existed). */

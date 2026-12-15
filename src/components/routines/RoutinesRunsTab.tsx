@@ -13,6 +13,8 @@ import { RunStatusBadge } from "./RunStatusBadge";
 import { RunTranscript } from "./RunTranscript";
 import { useResumeSession } from "../../lib/useResumeSession";
 import { hostName, hostsQuery, readableRemoteError, useHostStates } from "../../lib/hosts";
+import { EVAL_ROLE_LABEL, useShadowEvalEnabled } from "../../lib/shadowEval";
+import "../evaluations/evaluations.css";
 
 const ALL_STATUSES = Object.keys(STATUS_LABEL) as RoutineRunStatus[];
 
@@ -26,21 +28,29 @@ export function RoutinesRunsTab() {
   const [status, setStatus] = useState<RoutineRunStatus | "">("");
   const [routineId, setRoutineId] = useState<number | "">("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const evalEnabled = useShadowEvalEnabled();
+  const [includeEval, setIncludeEval] = useState(false);
+  const showEvaluation = useUIStore((s) => s.showEvaluation);
 
   useEffect(() => {
     if (focusRunId != null) {
       setSelectedId(focusRunId);
       clearFocus();
+      api
+        .routineRunGet(focusRunId)
+        .then((run) => run.eval_role != null && setIncludeEval(true))
+        .catch(() => {});
     }
   }, [focusRunId, clearFocus]);
 
   const runs = useQuery({
-    queryKey: ["routine-runs", "list", status, routineId],
+    queryKey: ["routine-runs", "list", status, routineId, includeEval],
     queryFn: () =>
       api.routineRunList({
         statuses: status ? [status] : undefined,
         routine_id: routineId === "" ? undefined : routineId,
         limit: 200,
+        include_eval: includeEval,
       }),
     refetchInterval: 10_000,
   });
@@ -111,6 +121,11 @@ export function RoutinesRunsTab() {
               </option>
             ))}
           </select>
+          {(evalEnabled || includeEval) && (
+            <label className="routines-filter-check" title="Shadow, reviewer and merge runs of shadow evaluations">
+              <input type="checkbox" checked={includeEval} onChange={(e) => setIncludeEval(e.target.checked)} /> Evaluation runs
+            </label>
+          )}
           {unseen.length > 0 && (
             <button type="button" className="btn btn-sm" onClick={() => markSeen(null)} title="Clear every unseen run from the badges">
               Mark all seen ({unseen.length})
@@ -137,6 +152,11 @@ export function RoutinesRunsTab() {
               <span className="muted"> · {run.context_label}</span>
             </span>
             <span className="routine-run-meta">
+              {run.eval_role != null && (
+                <span className="badge" data-testid="run-eval-badge" title="Part of a shadow evaluation">
+                  {EVAL_ROLE_LABEL[run.eval_role]}
+                </span>
+              )}
               {run.host_id != null && (
                 <span className="badge" title="Runs on a remote host" data-testid="run-host-badge">
                   {hostName(hosts.data, run.host_id)}
@@ -187,11 +207,16 @@ export function RoutinesRunsTab() {
                     </button>
                   )
                 ) : null}
+                {selected.eval_id != null && (
+                  <button type="button" className="btn btn-sm" onClick={() => showEvaluation(selected.eval_id!)}>
+                    Open evaluation
+                  </button>
+                )}
                 {isActiveRun(selected.status) ? (
                   <button type="button" className="btn btn-sm" disabled={stop.isPending} onClick={() => stop.mutate(selected.id)}>
                     Stop
                   </button>
-                ) : (
+                ) : selected.eval_role != null ? null : (
                   <button type="button" className="btn btn-sm" disabled={relaunch.isPending || aiOff != null}
                     title={aiOff ?? undefined}
                     onClick={() => relaunch.mutate(selected.id)}

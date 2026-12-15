@@ -2,12 +2,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { RoutineRun } from "../../lib/types";
+import type { RoutineRun, ShadowEvalConfig } from "../../lib/types";
 
 const routineRunList = vi.fn();
 const hostStates = vi.fn();
 const routineRunUnseen = vi.fn(() => Promise.resolve([] as RoutineRun[]));
 const routineRunMarkSeen = vi.fn((_id: number | null) => Promise.resolve());
+const evalConfig = (enabled: boolean): ShadowEvalConfig => ({
+  settings: { enabled, shadow_profile_id: null, shadow_model: "", oracle_a_profile_id: null, oracle_b_profile_id: null, merger: "a", routine_keys: [] },
+  routines: [],
+  scratch_root: "",
+});
+const shadowEvalSettings = vi.fn(() => Promise.resolve(evalConfig(false)));
 vi.mock("../../lib/api", () => ({
   api: {
     routineRunList: (...a: unknown[]) => routineRunList(...a),
@@ -21,6 +27,8 @@ vi.mock("../../lib/api", () => ({
     routineRunStop: () => Promise.resolve(),
     routineRunRelaunch: () => Promise.resolve(),
     resumeClaudeSession: () => Promise.resolve(),
+    routineRunGet: (id: number) => Promise.resolve(run({ id })),
+    shadowEvalSettings: () => shadowEvalSettings(),
   },
 }));
 
@@ -50,6 +58,8 @@ const run = (over: Partial<RoutineRun> = {}): RoutineRun => ({
   started_at: new Date().toISOString(),
   ended_at: null,
   seen_at: null,
+  eval_id: null,
+  eval_role: null,
   ...over,
 });
 
@@ -106,5 +116,22 @@ describe("RoutinesRunsTab unseen runs", () => {
     routineRunMarkSeen.mockClear();
     await user.click(screen.getByRole("button", { name: /AI review/ }));
     await waitFor(() => expect(routineRunMarkSeen).toHaveBeenCalledWith(3));
+  });
+});
+
+describe("RoutinesRunsTab evaluation runs", () => {
+  it("hides evaluation runs until asked and badges them by role", async () => {
+    shadowEvalSettings.mockResolvedValue(evalConfig(true));
+    routineRunList.mockImplementation((f: { include_eval?: boolean }) =>
+      Promise.resolve(f.include_eval ? [run({ id: 2, eval_id: 4, eval_role: "shadow", status: "ok", ended_at: new Date().toISOString() }), run()] : [run()]),
+    );
+    renderTab();
+    const toggle = await screen.findByRole("checkbox", { name: /Evaluation runs/ });
+    expect(screen.queryByTestId("run-eval-badge")).toBeNull();
+    await userEvent.click(toggle);
+    expect((await screen.findByTestId("run-eval-badge")).textContent).toBe("shadow");
+    await userEvent.click(screen.getByTestId("run-eval-badge").closest("button")!);
+    expect(await screen.findByRole("button", { name: "Open evaluation" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Run again" })).toBeNull();
   });
 });

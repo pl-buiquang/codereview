@@ -17,6 +17,8 @@ import { Icon } from "./icons";
 import { Markdown } from "./Markdown";
 import { RoutinesConfigTab } from "./routines/RoutinesConfigTab";
 import { RoutinesRunsTab } from "./routines/RoutinesRunsTab";
+import { EvaluationsTab } from "./evaluations/EvaluationsTab";
+import { isActiveEval, useShadowEvalEnabled } from "../lib/shadowEval";
 
 const FOCUS_DISABLED_REASON: Record<Exclude<SessionFocusState, "ready">, string> = {
   detached: "No terminal is attached to this tmux session",
@@ -545,13 +547,19 @@ function SessionRow({
 const SESSION_TABS: { key: SessionsTab; label: string }[] = [
   { key: "terminal", label: "Terminal sessions" },
   { key: "routines", label: "Routines" },
+  { key: "evaluations", label: "Evaluations" },
   { key: "config", label: "Config" },
 ];
 
 /** Sessions section: live Claude terminals, routine runs, and routine definitions. */
 export function SessionsView() {
-  const tab = useUIStore((s) => s.sessionsTab);
+  const storedTab = useUIStore((s) => s.sessionsTab);
   const setTab = useUIStore((s) => s.setSessionsTab);
+  const evalEnabled = useShadowEvalEnabled();
+  const evals = useQuery({ queryKey: ["shadow-evals"], queryFn: () => api.shadowEvalList(200), enabled: evalEnabled });
+  const showEvaluations = evalEnabled || storedTab === "evaluations";
+  const tab = storedTab === "evaluations" && !showEvaluations ? "terminal" : storedTab;
+  const activeEvals = (evals.data ?? []).filter((e) => isActiveEval(e.status));
   const waiting = useWaitingSessions();
   const { unseen } = useUnseenRoutineRuns();
   const activeRuns = [...useActiveRoutineRuns().values()].flat();
@@ -578,11 +586,16 @@ export function SessionsView() {
             tone: "info",
             title: `Active:\n${activeRuns.map((r) => `${r.routine_name} · ${r.context_label}`).join("\n")}`,
     },
+    evaluations: {
+      count: activeEvals.length,
+      tone: "info",
+      title: `In progress:\n${activeEvals.map((e) => `${e.routine_key} · ${e.context_label}`).join("\n")}`,
+    },
   };
   return (
     <div className="cr-main sessions-shell">
       <div className="cr-tabs" role="tablist">
-        {SESSION_TABS.map((t) => (
+        {SESSION_TABS.filter((t) => t.key !== "evaluations" || showEvaluations).map((t) => (
           <button
             key={t.key}
             type="button"
@@ -602,6 +615,7 @@ export function SessionsView() {
       </div>
       {tab === "terminal" && <TerminalSessions />}
       {tab === "routines" && <RoutinesRunsTab />}
+      {tab === "evaluations" && <EvaluationsTab />}
       {tab === "config" && <RoutinesConfigTab />}
     </div>
   );

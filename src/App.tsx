@@ -26,6 +26,7 @@ import { dismissSplash } from "./lib/splash";
 import { GIT_CHANGED_EVENT, gitChangedQueryKeys, type GitChangedPayload } from "./lib/gitChanged";
 import { useSyncBridge } from "./lib/sync";
 import { useRoutineEvents } from "./lib/routines";
+import { useShadowEvalEvents } from "./lib/shadowEval";
 import { useImportLegacyAiModels } from "./lib/aiProfiles";
 import { useImageDiffEvents } from "./lib/imageDiff";
 import { useExplainerEvents } from "./lib/explainer";
@@ -97,6 +98,7 @@ function App() {
   useDeepLinkListener();
   useSyncBridge();
   useRoutineEvents();
+  useShadowEvalEvents();
   useImportLegacyAiModels();
   useImageDiffEvents();
   useExplainerEvents();

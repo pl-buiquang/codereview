@@ -41,6 +41,8 @@ const run = (over: Partial<RoutineRun>): RoutineRun => ({
   started_at: new Date().toISOString(),
   ended_at: new Date().toISOString(),
   seen_at: null,
+  eval_id: null,
+  eval_role: null,
   ...over,
 });
 
