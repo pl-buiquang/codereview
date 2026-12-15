@@ -136,4 +136,33 @@ describe("RepositoriesView", () => {
     await waitFor(() => expect(confirmDialog).toHaveBeenCalled());
     expect(removeRepository).not.toHaveBeenCalled();
   });
+
+  it("filters repos by name as the user types", async () => {
+    const user = userEvent.setup();
+    listRepositories.mockResolvedValue([
+      repo({ id: 1, remote_owner: "acme", remote_name: "widget" }),
+      repo({ id: 2, remote_owner: "acme", remote_name: "gadget", friendly_name: "Shiny" }),
+    ]);
+    renderHome();
+
+    await screen.findByText("acme/widget");
+    const search = screen.getByRole("searchbox", { name: /Search repositories/i });
+
+    await user.type(search, "WID");
+    expect(screen.getByText("acme/widget")).toBeInTheDocument();
+    expect(screen.queryByText("Shiny")).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "shiny");
+    expect(screen.getByText("Shiny")).toBeInTheDocument();
+    expect(screen.queryByText("acme/widget")).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "nope");
+    expect(screen.getByText(/No repositories match/i)).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("acme/widget")).toBeInTheDocument();
+    expect(screen.getByText("Shiny")).toBeInTheDocument();
+  });
 });

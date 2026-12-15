@@ -4871,6 +4871,10 @@ input[type="range"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.repo-search {
+  height: 28px;
+  box-sizing: border-box;
+}
 .archive-search {
   flex: 1;
   max-width: 420px;

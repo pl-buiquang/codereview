@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, pickFolder } from "../lib/api";
 import { toast } from "../lib/toast";
@@ -13,6 +14,7 @@ export function RepositoriesView() {
   const openRepo = useUIStore((s) => s.openRepo);
   const forgetRepo = useUIStore((s) => s.forgetRepo);
   const repoBasePaths = useSettingsStore((s) => s.repoBasePaths);
+  const [search, setSearch] = useState("");
 
   const reposQuery = useQuery({
     queryKey: ["repositories"],
@@ -74,15 +76,32 @@ export function RepositoriesView() {
 
   const repos = reposQuery.data ?? [];
   const hasRemoteOnly = repos.some((r) => !r.local_path);
+  const needle = search.trim().toLowerCase();
+  const visibleRepos = needle
+    ? repos.filter((r) => `${repoDisplayName(r)} ${repoLabel(r)}`.toLowerCase().includes(needle))
+    : repos;
 
   return (
     <section className="cr-main">
       <header className="cr-pagehead">
         <h1 className="cr-h1">Repositories</h1>
         <div className="cr-spacer" />
+        {repos.length > 0 && (
+          <input
+            type="search"
+            className="input archive-search repo-search"
+            aria-label="Search repositories"
+            placeholder="Search repositories by name…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setSearch("");
+            }}
+          />
+        )}
         {hasRemoteOnly && (
           <button
-            className="btn btn-sm"
+            className="btn"
             onClick={() => autoLink.mutate()}
             disabled={autoLink.isPending}
             title="Scan base paths and link local clones to remote-only repos"
@@ -100,7 +119,10 @@ export function RepositoriesView() {
         {!reposQuery.isLoading && repos.length === 0 && (
           <p className="muted">No repositories yet. Add a local git repo to start.</p>
         )}
-        {repos.map((repo) => (
+        {needle && repos.length > 0 && visibleRepos.length === 0 && (
+          <p className="muted">No repositories match “{search.trim()}”.</p>
+        )}
+        {visibleRepos.map((repo) => (
           <div key={repo.id} className="card repo-row" onClick={() => openRepo(repo.id)}>
             <span className="repo-row-icon">
               <Icon name="repo" size={16} />
