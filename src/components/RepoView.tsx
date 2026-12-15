@@ -47,6 +47,7 @@ function NewSessionMenu({ repo, localPath }: { repo: Repository; localPath: stri
   return (
     <KebabMenu
       className="repo-new-menu"
+      align="left"
       title={`New agent session or terminal in ${localPath}`}
       label={
         <>

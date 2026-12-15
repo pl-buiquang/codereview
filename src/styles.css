@@ -4623,10 +4623,6 @@ input[type="range"] {
   color: var(--accent);
   background: var(--surface-2);
 }
-.repo-new-menu .btn-split-menu {
-  left: 0;
-  right: auto;
-}
 .repo-new-menu > .btn {
   display: inline-flex;
   align-items: center;
@@ -5772,20 +5768,25 @@ input[type="range"] {
 .board-card-menu {
   margin: -2px -5px 0 0;
 }
-.kebab-menu .btn-split-menu {
+.kebab-menu-pop {
+  position: fixed;
+  top: auto;
+  right: auto;
+  z-index: 100;
   min-width: 200px;
+  overflow-y: auto;
 }
-.kebab-menu .btn-split-menu button:disabled {
+.kebab-menu-pop button:disabled {
   color: var(--text-3);
   cursor: default;
   background: transparent;
 }
-.kebab-menu .btn-split-menu button.kebab-menu-session {
+.kebab-menu-pop button.kebab-menu-session {
   max-width: 240px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.kebab-menu .btn-split-menu button.danger:not(:disabled) {
+.kebab-menu-pop button.danger:not(:disabled) {
   color: var(--danger);
 }
 .board-card-badge-row {

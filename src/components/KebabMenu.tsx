@@ -1,15 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { AgentSession } from "../lib/types";
 import { Icon } from "./icons";
 import { isWaiting } from "./SessionsView";
 
+const MARGIN = 8;
+const GAP = 4;
+
 export function KebabMenu({
   title,
   label,
   disabled = false,
   className,
+  align = "right",
   children,
 }: {
   title: string;
@@ -17,22 +22,71 @@ export function KebabMenu({
   label?: ReactNode;
   disabled?: boolean;
   className?: string;
+  align?: "left" | "right";
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
+  const triggerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    const inside = (t: EventTarget | null) =>
+      t instanceof Node && (triggerRef.current?.contains(t) || menuRef.current?.contains(t));
+    const close = () => setOpen(false);
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (!inside(e.target)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    const onScroll = (e: Event) => {
+      if (!(e.target instanceof Node && menuRef.current?.contains(e.target))) close();
     };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", onScroll, true);
+    };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open) {
+      setStyle({ visibility: "hidden" });
+      return;
+    }
+    const trigger = triggerRef.current;
+    const menu = menuRef.current;
+    if (!trigger || !menu) return;
+    const place = () => {
+      const anchor = trigger.getBoundingClientRect();
+      const width = menu.offsetWidth;
+      const height = menu.scrollHeight;
+      const preferred = align === "left" ? anchor.left : anchor.right - width;
+      const left = Math.max(MARGIN, Math.min(preferred, window.innerWidth - width - MARGIN));
+      const roomBelow = window.innerHeight - anchor.bottom - GAP - MARGIN;
+      const roomAbove = anchor.top - GAP - MARGIN;
+      if (height <= roomBelow || roomBelow >= roomAbove) {
+        setStyle({ left, top: anchor.bottom + GAP, maxHeight: roomBelow });
+      } else {
+        setStyle({ left, top: anchor.top - GAP - Math.min(height, roomAbove), maxHeight: roomAbove });
+      }
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, [open, align]);
+
   return (
-    <div ref={ref} className={`kebab-menu${className ? ` ${className}` : ""}`}>
+    <div ref={triggerRef} className={`kebab-menu${className ? ` ${className}` : ""}`}>
       {label != null ? (
         <button className="btn" title={title} disabled={disabled} onClick={() => setOpen((v) => !v)}>
           {label}
@@ -42,11 +96,13 @@ export function KebabMenu({
           <Icon name="kebab" size={14} />
         </button>
       )}
-      {open && (
-        <div className="btn-split-menu card" role="menu">
-          {children(() => setOpen(false))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div ref={menuRef} className="btn-split-menu card kebab-menu-pop" role="menu" style={style}>
+            {children(() => setOpen(false))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
