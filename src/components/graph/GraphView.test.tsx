@@ -47,6 +47,7 @@ const repo: Repository = {
   added_at: "2026-01-01",
   friendly_name: null,
   registered_at: "2026-01-01",
+  tags: [],
 };
 
 const sha = (i: number) => `c${String(i).padStart(39, "0")}`;

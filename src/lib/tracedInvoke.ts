@@ -16,6 +16,8 @@ export const MAJOR_ACTIONS = new Set([
   "link_local_path",
   "auto_link_repos",
   "set_repository_friendly_name",
+  "add_repository_tag",
+  "remove_repository_tag",
   // reviews and comments
   "create_review",
   "new_review_on_target",

@@ -91,7 +91,9 @@ cr comment publish-replies 12
 
 | Command | Description |
 |---|---|
-| `cr repo list` | Registered repositories (id, remote, local path or "(remote-only)") |
+| `cr repo list [--tag T]… [--org O]` | Registered repositories (id, remote, tags, local path or "(remote-only)"); `--tag` matches any given tag, `--org none` selects repos without a GitHub owner |
+| `cr repo tag <id>… -t <tag>` | Tag one or more repositories |
+| `cr repo untag <id>… -t <tag>` | Remove a tag from one or more repositories |
 | `cr repo add <path>` | Register a git repository |
 | `cr repo remove <id>` | Unregister |
 

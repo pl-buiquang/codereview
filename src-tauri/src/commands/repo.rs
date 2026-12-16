@@ -8,13 +8,27 @@ use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::git;
 
+fn load_tags(conn: &Connection, repos: &mut [Repository]) -> AppResult<()> {
+    let mut stmt = conn.prepare("SELECT repo_id, tag FROM repository_tag ORDER BY tag")?;
+    let mut by_repo: std::collections::HashMap<i64, Vec<String>> = Default::default();
+    for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, tag) = row?;
+        by_repo.entry(id).or_default().push(tag);
+    }
+    for repo in repos {
+        repo.tags = by_repo.remove(&repo.id).unwrap_or_default();
+    }
+    Ok(())
+}
+
 fn get_repository(conn: &Connection, id: i64) -> AppResult<Repository> {
-    conn.query_row(
+    let mut repo = conn.query_row(
         "SELECT * FROM repository WHERE id = ?1",
         params![id],
         Repository::from_row,
-    )
-    .map_err(Into::into)
+    )?;
+    load_tags(conn, std::slice::from_mut(&mut repo))?;
+    Ok(repo)
 }
 
 fn get_repository_by_local_path(conn: &Connection, local_path: &str) -> AppResult<Repository> {
@@ -94,10 +108,69 @@ pub fn list_repositories_impl(conn: &Connection) -> AppResult<Vec<Repository>> {
     let mut stmt = conn.prepare(
         "SELECT * FROM repository WHERE registered_at IS NOT NULL ORDER BY added_at DESC",
     )?;
-    let rows = stmt
+    let mut rows = stmt
         .query_map([], Repository::from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    load_tags(conn, &mut rows)?;
     Ok(rows)
+}
+
+fn clean_tag(tag: &str) -> AppResult<&str> {
+    let tag = tag.trim();
+    if tag.is_empty() {
+        return Err(AppError::Other("tag cannot be empty".into()));
+    }
+    Ok(tag)
+}
+
+fn ensure_repositories_exist(conn: &Connection, ids: &[i64]) -> AppResult<()> {
+    for id in ids {
+        let found: Option<i64> = conn
+            .query_row("SELECT id FROM repository WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()?;
+        if found.is_none() {
+            return Err(AppError::Other(format!("no repository with id {id}")));
+        }
+    }
+    Ok(())
+}
+
+pub fn add_repository_tags_impl(conn: &Connection, ids: &[i64], tag: &str) -> AppResult<()> {
+    let tag = clean_tag(tag)?;
+    ensure_repositories_exist(conn, ids)?;
+    for id in ids {
+        conn.execute(
+            "INSERT OR IGNORE INTO repository_tag (repo_id, tag) VALUES (?1, ?2)",
+            params![id, tag],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn remove_repository_tags_impl(conn: &Connection, ids: &[i64], tag: &str) -> AppResult<()> {
+    let tag = clean_tag(tag)?;
+    ensure_repositories_exist(conn, ids)?;
+    for id in ids {
+        conn.execute(
+            "DELETE FROM repository_tag WHERE repo_id = ?1 AND tag = ?2",
+            params![id, tag],
+        )?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn add_repository_tag(repo_id: i64, tag: String, db: State<Db>) -> AppResult<Repository> {
+    let conn = db.0.lock().unwrap();
+    add_repository_tags_impl(&conn, &[repo_id], &tag)?;
+    get_repository(&conn, repo_id)
+}
+
+#[tauri::command]
+pub fn remove_repository_tag(repo_id: i64, tag: String, db: State<Db>) -> AppResult<Repository> {
+    let conn = db.0.lock().unwrap();
+    remove_repository_tags_impl(&conn, &[repo_id], &tag)?;
+    get_repository(&conn, repo_id)
 }
 
 #[tauri::command]
@@ -350,5 +423,44 @@ mod tests {
 
         let cleared = set_repository_friendly_name_impl(&conn, repo.id, None).unwrap();
         assert_eq!(cleared.friendly_name, None);
+    }
+
+    #[test]
+    fn tags_add_remove_list_and_cascade() {
+        let conn = open_memory();
+        let a = upsert_repository(&conn, "/a", None, None, None).unwrap();
+        let b = upsert_repository(&conn, "/b", None, None, None).unwrap();
+        conn.execute("UPDATE repository SET registered_at = 'now'", []).unwrap();
+
+        add_repository_tags_impl(&conn, &[a.id, b.id], "  work ").unwrap();
+        add_repository_tags_impl(&conn, &[a.id], "work").unwrap();
+        add_repository_tags_impl(&conn, &[a.id], "archive").unwrap();
+
+        let listed = list_repositories_impl(&conn).unwrap();
+        let tags_of = |id: i64| listed.iter().find(|r| r.id == id).unwrap().tags.clone();
+        assert_eq!(tags_of(a.id), vec!["archive", "work"]);
+        assert_eq!(tags_of(b.id), vec!["work"]);
+
+        remove_repository_tags_impl(&conn, &[a.id, b.id], "work").unwrap();
+        assert_eq!(get_repository(&conn, a.id).unwrap().tags, vec!["archive"]);
+        assert!(get_repository(&conn, b.id).unwrap().tags.is_empty());
+
+        remove_repository_impl(&conn, a.id).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM repository_tag", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn tags_reject_empty_tag_and_unknown_repo() {
+        let conn = open_memory();
+        let a = upsert_repository(&conn, "/a", None, None, None).unwrap();
+        assert!(add_repository_tags_impl(&conn, &[a.id], "   ").is_err());
+        assert!(add_repository_tags_impl(&conn, &[a.id, 9999], "x").is_err());
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM repository_tag", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
     }
 }

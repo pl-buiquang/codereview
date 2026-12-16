@@ -13,6 +13,9 @@ pub struct Repository {
     pub friendly_name: Option<String>,
     /// When the user added or linked it; NULL for a repo the mirror auto-added.
     pub registered_at: Option<String>,
+    /// User-set free-form tags, sorted. Not a column: filled by `list_repositories_impl`.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 impl Repository {
@@ -26,6 +29,7 @@ impl Repository {
             added_at: row.get("added_at")?,
             friendly_name: row.get("friendly_name")?,
             registered_at: row.get("registered_at")?,
+            tags: Vec::new(),
         })
     }
 

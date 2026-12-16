@@ -10,6 +10,7 @@ export interface Repository {
   friendly_name: string | null;
   /** NULL for a repo the GitHub mirror auto-added (never listed). */
   registered_at: string | null;
+  tags: string[];
 }
 
 export interface Branch {

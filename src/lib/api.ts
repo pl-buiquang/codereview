@@ -422,6 +422,10 @@ export const api = {
     invoke<number>("auto_link_repos", { basePaths }),
   setRepositoryFriendlyName: (repoId: number, friendlyName: string | null) =>
     invoke<Repository>("set_repository_friendly_name", { repoId, friendlyName }),
+  addRepositoryTag: (repoId: number, tag: string) =>
+    invoke<Repository>("add_repository_tag", { repoId, tag }),
+  removeRepositoryTag: (repoId: number, tag: string) =>
+    invoke<Repository>("remove_repository_tag", { repoId, tag }),
 
   // Kanban board
   boardLastRefreshAt: () => invoke<string | null>("board_last_refresh_at"),

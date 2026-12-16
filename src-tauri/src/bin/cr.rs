@@ -457,9 +457,31 @@ enum CommentAction {
 #[derive(Subcommand)]
 enum RepoAction {
     /// List registered repositories
-    List,
+    List {
+        /// Only repos carrying this tag (repeatable; any match)
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Only repos owned by this GitHub org/user (`none` for repos without one)
+        #[arg(long)]
+        org: Option<String>,
+    },
     /// Add a git repository
     Add { path: String },
+    /// Add a tag to one or more repositories
+    Tag {
+        /// Repository ids (see `cr repo list`)
+        #[arg(required = true)]
+        ids: Vec<i64>,
+        #[arg(short, long)]
+        tag: String,
+    },
+    /// Remove a tag from one or more repositories
+    Untag {
+        #[arg(required = true)]
+        ids: Vec<i64>,
+        #[arg(short, long)]
+        tag: String,
+    },
     /// Remove a repository
     Remove { id: i64 },
 }
@@ -1433,9 +1455,17 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
         }
 
         Cmd::Repo { action } => match action {
-            RepoAction::List => {
+            RepoAction::List { tags, org } => {
                 let conn = db.0.lock().unwrap();
-                let repos = repo::list_repositories_impl(&conn)?;
+                let repos: Vec<_> = repo::list_repositories_impl(&conn)?
+                    .into_iter()
+                    .filter(|r| tags.is_empty() || r.tags.iter().any(|t| tags.contains(t)))
+                    .filter(|r| match org.as_deref() {
+                        None => true,
+                        Some("none") => r.remote_owner.is_none(),
+                        Some(o) => r.remote_owner.as_deref() == Some(o),
+                    })
+                    .collect();
                 if json {
                     println!("{}", serde_json::to_string_pretty(&repos)?);
                 } else {
@@ -1443,16 +1473,31 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
                         println!("No repositories registered.");
                         return Ok(());
                     }
-                    println!("{:<6} {:<20} {:<50}", "ID", "REMOTE", "LOCAL PATH");
+                    println!("{:<6} {:<32} {:<24} {:<50}", "ID", "REMOTE", "TAGS", "LOCAL PATH");
                     for r in &repos {
                         let remote = match (&r.remote_owner, &r.remote_name) {
                             (Some(o), Some(n)) => format!("{o}/{n}"),
                             _ => "-".into(),
                         };
+                        let tags = if r.tags.is_empty() {
+                            "-".to_string()
+                        } else {
+                            r.tags.join(",")
+                        };
                         let path = r.local_path.as_deref().unwrap_or("(remote-only)");
-                        println!("{:<6} {:<20} {:<50}", r.id, remote, path);
+                        println!("{:<6} {:<32} {:<24} {:<50}", r.id, remote, tags, path);
                     }
                 }
+            }
+            RepoAction::Tag { ids, tag } => {
+                let conn = db.0.lock().unwrap();
+                repo::add_repository_tags_impl(&conn, &ids, &tag)?;
+                print_tagged(&conn, &ids, json, &format!("Tagged {} with \"{}\"", plural_repos(ids.len()), tag.trim()))?;
+            }
+            RepoAction::Untag { ids, tag } => {
+                let conn = db.0.lock().unwrap();
+                repo::remove_repository_tags_impl(&conn, &ids, &tag)?;
+                print_tagged(&conn, &ids, json, &format!("Removed \"{}\" from {}", tag.trim(), plural_repos(ids.len())))?;
             }
             RepoAction::Add { path } => {
                 let conn = db.0.lock().unwrap();
@@ -1631,6 +1676,23 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
 
 /// The one-shot in-process sync (ADR 0003): no scheduler, no events; the app
 /// sees the fresh rows on its next read.
+fn plural_repos(n: usize) -> String {
+    format!("{n} repositor{}", if n == 1 { "y" } else { "ies" })
+}
+
+fn print_tagged(conn: &rusqlite::Connection, ids: &[i64], json: bool, message: &str) -> AppResult<()> {
+    if json {
+        let repos: Vec<_> = repo::list_repositories_impl(conn)?
+            .into_iter()
+            .filter(|r| ids.contains(&r.id))
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&repos)?);
+    } else {
+        println!("{message}");
+    }
+    Ok(())
+}
+
 fn sync_once(db: &Db, scope: Scope, mode: Mode) -> AppResult<SyncReport> {
     sync::run(db, &SyncRequest::new(scope, mode), &|_| {})
 }

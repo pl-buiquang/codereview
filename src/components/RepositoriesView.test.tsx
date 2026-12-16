@@ -10,6 +10,8 @@ const addRepository = vi.fn();
 const removeRepository = vi.fn();
 const linkLocalPath = vi.fn();
 const autoLinkRepos = vi.fn();
+const addRepositoryTag = vi.fn();
+const removeRepositoryTag = vi.fn();
 const pickFolder = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
@@ -18,6 +20,8 @@ vi.mock("../lib/api", () => ({
     removeRepository: (id: number) => removeRepository(id),
     linkLocalPath: (id: number, p: string) => linkLocalPath(id, p),
     autoLinkRepos: (paths: string[]) => autoLinkRepos(paths),
+    addRepositoryTag: (id: number, t: string) => addRepositoryTag(id, t),
+    removeRepositoryTag: (id: number, t: string) => removeRepositoryTag(id, t),
   },
   pickFolder: () => pickFolder(),
 }));
@@ -39,6 +43,7 @@ const repo = (over: Partial<Repository> = {}): Repository => ({
   added_at: "2026-01-01",
   friendly_name: null,
   registered_at: "2026-01-01",
+  tags: [],
   ...over,
 });
 
@@ -164,5 +169,71 @@ describe("RepositoriesView", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByText("acme/widget")).toBeInTheDocument();
     expect(screen.getByText("Shiny")).toBeInTheDocument();
+  });
+
+  describe("filters and tags", () => {
+    const seed = () =>
+      listRepositories.mockResolvedValue([
+        repo({ id: 1, remote_owner: "acme", remote_name: "widget", tags: ["work"] }),
+        repo({ id: 2, remote_owner: "other", remote_name: "thing", tags: [] }),
+        repo({ id: 3, local_path: "/home/me/localonly", tags: ["work", "misc"] }),
+      ]);
+
+    it("filters by organization, including repos with none", async () => {
+      const user = userEvent.setup();
+      seed();
+      renderHome();
+      await screen.findByText("acme/widget");
+
+      await user.click(screen.getByRole("button", { name: /No organization/ }));
+      expect(screen.queryByText("acme/widget")).not.toBeInTheDocument();
+      expect(screen.getByText("localonly")).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /^acme/ }));
+      expect(screen.getByText("acme/widget")).toBeInTheDocument();
+      expect(screen.queryByText("other/thing")).not.toBeInTheDocument();
+    });
+
+    it("filters by tag and by untagged", async () => {
+      const user = userEvent.setup();
+      seed();
+      renderHome();
+      await screen.findByText("acme/widget");
+
+      await user.click(screen.getByRole("button", { name: /Untagged/ }));
+      expect(screen.getByText("other/thing")).toBeInTheDocument();
+      expect(screen.queryByText("acme/widget")).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: /Untagged/ }));
+      await user.click(screen.getByPlaceholderText("Filter by tag…"));
+      await user.click(await screen.findByRole("option", { name: /misc/ }));
+      expect(screen.getByText("localonly")).toBeInTheDocument();
+      expect(screen.queryByText("acme/widget")).not.toBeInTheDocument();
+    });
+
+    it("adds a tag from the row without opening the repo", async () => {
+      const user = userEvent.setup();
+      seed();
+      addRepositoryTag.mockResolvedValue(repo({ id: 2 }));
+      renderHome();
+      await screen.findByText("other/thing");
+
+      await user.click(screen.getAllByTitle("Add a tag")[1]);
+      await user.type(screen.getByLabelText(/Add tag to other\/thing/), "infra{Enter}");
+
+      await waitFor(() => expect(addRepositoryTag).toHaveBeenCalledWith(2, "infra"));
+      expect(useUIStore.getState().homeRepoId).toBeNull();
+    });
+
+    it("removes a tag with its x button", async () => {
+      const user = userEvent.setup();
+      seed();
+      removeRepositoryTag.mockResolvedValue(repo({ id: 3 }));
+      renderHome();
+      await screen.findByText("acme/widget");
+
+      await user.click(screen.getAllByTitle("Remove tag misc")[0]);
+      await waitFor(() => expect(removeRepositoryTag).toHaveBeenCalledWith(3, "misc"));
+    });
   });
 });

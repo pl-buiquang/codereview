@@ -30,6 +30,7 @@ const repo: Repository = {
   added_at: "",
   friendly_name: null,
   registered_at: "2026-01-01",
+  tags: [],
 };
 const SHA = "f".repeat(40);
 const PARENT = "e".repeat(40);
