@@ -287,6 +287,13 @@ pub fn on_launch(app: &AppHandle, routine: &Routine, ctx: &ContextRef, primary: 
     }
 }
 
+pub(crate) fn plain_path(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
 fn start(
     app: &AppHandle,
     routine: &Routine,
@@ -298,7 +305,7 @@ fn start(
     let stamp = crate::clock::now().strftime("%Y%m%d-%H%M%S").to_string();
     let scratch = scratch_root()?.join(format!("{stamp}-run{}", primary.id));
     std::fs::create_dir_all(scratch.join("inputs"))?;
-    let scratch = scratch.canonicalize()?;
+    let scratch = plain_path(scratch.canonicalize()?);
     let (id, plan) = {
         let db = app.state::<Db>();
         let mut conn = db.0.lock().unwrap();
@@ -393,7 +400,7 @@ fn prepare_shadow(
 ) -> AppResult<()> {
     assets::install(scratch)?;
     let resolved = context::resolve(app, routine, ctx)?;
-    let main = resolved.cwd.canonicalize().unwrap_or(resolved.cwd.clone());
+    let main = plain_path(resolved.cwd.canonicalize().unwrap_or(resolved.cwd.clone()));
     let inputs = scratch.join("inputs");
     std::fs::write(inputs.join("main_clone"), main.display().to_string())?;
     std::fs::write(inputs.join("number"), var(&resolved.vars, "number"))?;
