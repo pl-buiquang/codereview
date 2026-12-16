@@ -13,7 +13,7 @@ tool = "pnpm"
 # Build the full desktop app (release binary + bundles under
 # src-tauri/target/release/). Overrides the default `pnpm build`, which only
 # builds the frontend.
-build = "pnpm tauri build {{args}}"
+build = '''sh -c 'set -a; . "$HOME/.tauri/codereview.env"; set +a; exec pnpm tauri build "$@"' sh {{args}}'''
 
 # Run the app with hot-reload (Vite + Rust). This is the "preview the app" path.
 start = "pnpm tauri dev {{args}}"
