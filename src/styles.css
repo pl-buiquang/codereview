@@ -6223,6 +6223,14 @@ input[type="range"] {
 }
 
 /* Sessions view */
+.sessions-toggle {
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+.sessions-toggle input {
+  margin: 0;
+}
 .sessions-list {
   gap: 8px;
 }

@@ -168,12 +168,6 @@ function TerminalSessions() {
             {live.length} live{!showDesktop && desktopCount > 0 && ` (${desktopCount} Desktop hidden)`} · {history.length} in the last {historyDays} day{historyDays === 1 ? "" : "s"}
           </p>
         </div>
-        {desktopCount > 0 && (
-          <label className="row" style={{ gap: 6 }}>
-            <input type="checkbox" checked={showDesktop} onChange={(e) => setShowDesktop(e.target.checked)} />
-            Show Claude Desktop
-          </label>
-        )}
         {showHost && (
           <select className="input" aria-label="Filter by host" value={hostFilter} onChange={(e) => setHostFilter(e.target.value)}>
             <option value="">All hosts</option>
@@ -184,6 +178,12 @@ function TerminalSessions() {
               </option>
             ))}
           </select>
+        )}
+        {desktopCount > 0 && (
+          <label className="input sessions-toggle">
+            <input type="checkbox" checked={showDesktop} onChange={(e) => setShowDesktop(e.target.checked)} />
+            Show Claude Desktop
+          </label>
         )}
         {showHarness && (
           <select
