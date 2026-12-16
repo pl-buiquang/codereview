@@ -57,10 +57,20 @@ pub fn install(scratch: &Path) -> AppResult<PathBuf> {
     Ok(root)
 }
 
+fn sh_path(p: &str) -> String {
+    if cfg!(windows) {
+        p.strip_prefix(r"\\?\").unwrap_or(p).replace('\\', "/")
+    } else {
+        p.to_string()
+    }
+}
+
 pub fn script(scratch: &Path, args: &[&str]) -> AppResult<String> {
     let script = tools_dir(scratch).join("scripts/shadow-eval.sh");
     let mut cmd = Command::new("sh");
-    cmd.arg(&script).args(args).env("GIT_OPTIONAL_LOCKS", "0");
+    cmd.arg(sh_path(&script.display().to_string()))
+        .args(args.iter().map(|a| sh_path(a)))
+        .env("GIT_OPTIONAL_LOCKS", "0");
     if let Some(path) = crate::commands::focus::child_path() {
         cmd.env("PATH", path);
     }
@@ -108,13 +118,20 @@ mod tests {
         let env = parse_env(&out);
         let get = |k: &str| env.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone());
         assert_eq!(
-            get("GH_CONFIG_DIR"),
-            Some(scratch.join("gh-empty").display().to_string())
+            get("GH_CONFIG_DIR").map(|v| v.replace('\\', "/")),
+            Some(
+                scratch
+                    .join("gh-empty")
+                    .display()
+                    .to_string()
+                    .replace('\\', "/")
+            )
         );
         assert_eq!(get("GH_TOKEN"), Some(String::new()));
         assert!(get("PATH")
             .unwrap()
-            .starts_with(&root.join("bin").display().to_string()));
+            .replace('\\', "/")
+            .starts_with(&root.join("bin").display().to_string().replace('\\', "/")));
         assert!(script(&scratch, &["nope"]).is_err());
         let _ = std::fs::remove_dir_all(&scratch);
     }

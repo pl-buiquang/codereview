@@ -231,7 +231,7 @@ fn the_shadow_sees_scratch_paths_and_its_clone() {
         "cwd /r/widgets, file /r/widgets/a.rs, wt ~/.codereview/worktrees/widgets/pbq-issue-7, \
                 plans /n/notes/plans/widgets, notes /n/notes/projects";
     assert_eq!(
-        apply(text, &pairs),
+        apply(text, &pairs).replace('\\', "/"),
         "cwd /s/e1/clone, file /s/e1/clone/a.rs, wt /s/e1/clone-worktrees/widgets/pbq-issue-7, \
          plans /s/e1/inputs/notes/widgets, notes /s/e1/inputs/notes/projects"
     );
