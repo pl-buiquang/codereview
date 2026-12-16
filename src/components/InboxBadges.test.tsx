@@ -30,4 +30,10 @@ describe("PrStatusChip", () => {
     expect(screen.getByText(state)).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it.each(["merged", "closed"])("shows %s, not draft, for a PR closed while draft", (state) => {
+    render(<PrStatusChip state={state} isDraft onSetDraft={() => {}} />);
+    expect(screen.getByText(state)).toBeInTheDocument();
+    expect(screen.queryByText("draft")).toBeNull();
+  });
 });

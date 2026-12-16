@@ -44,7 +44,8 @@ export function TypeBadge({ type }: { type: "issue" | "pr" }) {
 }
 
 export function StatusPill({ state, isDraft }: { state: string | null; isDraft: boolean }) {
-  if (isDraft) return <span className="badge badge-draft">draft</span>;
+  if (isDraft && (!state || state === "open"))
+    return <span className="badge badge-draft">draft</span>;
   if (!state) return null;
   const kind =
     state === "open" ? "badge-open" : state === "merged" ? "badge-pr" : "badge-review";
