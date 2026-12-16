@@ -126,7 +126,11 @@ fn clean_tag(tag: &str) -> AppResult<&str> {
 fn ensure_repositories_exist(conn: &Connection, ids: &[i64]) -> AppResult<()> {
     for id in ids {
         let found: Option<i64> = conn
-            .query_row("SELECT id FROM repository WHERE id = ?1", params![id], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM repository WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
             .optional()?;
         if found.is_none() {
             return Err(AppError::Other(format!("no repository with id {id}")));
@@ -430,7 +434,8 @@ mod tests {
         let conn = open_memory();
         let a = upsert_repository(&conn, "/a", None, None, None).unwrap();
         let b = upsert_repository(&conn, "/b", None, None, None).unwrap();
-        conn.execute("UPDATE repository SET registered_at = 'now'", []).unwrap();
+        conn.execute("UPDATE repository SET registered_at = 'now'", [])
+            .unwrap();
 
         add_repository_tags_impl(&conn, &[a.id, b.id], "  work ").unwrap();
         add_repository_tags_impl(&conn, &[a.id], "work").unwrap();

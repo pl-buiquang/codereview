@@ -1473,7 +1473,10 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
                         println!("No repositories registered.");
                         return Ok(());
                     }
-                    println!("{:<6} {:<32} {:<24} {:<50}", "ID", "REMOTE", "TAGS", "LOCAL PATH");
+                    println!(
+                        "{:<6} {:<32} {:<24} {:<50}",
+                        "ID", "REMOTE", "TAGS", "LOCAL PATH"
+                    );
                     for r in &repos {
                         let remote = match (&r.remote_owner, &r.remote_name) {
                             (Some(o), Some(n)) => format!("{o}/{n}"),
@@ -1492,12 +1495,26 @@ fn run(cmd: Cmd, json: bool, db: &Db) -> AppResult<()> {
             RepoAction::Tag { ids, tag } => {
                 let conn = db.0.lock().unwrap();
                 repo::add_repository_tags_impl(&conn, &ids, &tag)?;
-                print_tagged(&conn, &ids, json, &format!("Tagged {} with \"{}\"", plural_repos(ids.len()), tag.trim()))?;
+                print_tagged(
+                    &conn,
+                    &ids,
+                    json,
+                    &format!("Tagged {} with \"{}\"", plural_repos(ids.len()), tag.trim()),
+                )?;
             }
             RepoAction::Untag { ids, tag } => {
                 let conn = db.0.lock().unwrap();
                 repo::remove_repository_tags_impl(&conn, &ids, &tag)?;
-                print_tagged(&conn, &ids, json, &format!("Removed \"{}\" from {}", tag.trim(), plural_repos(ids.len())))?;
+                print_tagged(
+                    &conn,
+                    &ids,
+                    json,
+                    &format!(
+                        "Removed \"{}\" from {}",
+                        tag.trim(),
+                        plural_repos(ids.len())
+                    ),
+                )?;
             }
             RepoAction::Add { path } => {
                 let conn = db.0.lock().unwrap();
@@ -1680,7 +1697,12 @@ fn plural_repos(n: usize) -> String {
     format!("{n} repositor{}", if n == 1 { "y" } else { "ies" })
 }
 
-fn print_tagged(conn: &rusqlite::Connection, ids: &[i64], json: bool, message: &str) -> AppResult<()> {
+fn print_tagged(
+    conn: &rusqlite::Connection,
+    ids: &[i64],
+    json: bool,
+    message: &str,
+) -> AppResult<()> {
     if json {
         let repos: Vec<_> = repo::list_repositories_impl(conn)?
             .into_iter()

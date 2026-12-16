@@ -131,7 +131,10 @@ mod tests {
         let path = get("PATH").unwrap().replace('\\', "/");
         let marker = "/.tools/bin:";
         let head = &path[..path.find(marker).expect("tools bin leads PATH") + marker.len()];
-        assert!(head.contains(&format!("cr-shadow-assets-{}", std::process::id())), "{head}");
+        assert!(
+            head.contains(&format!("cr-shadow-assets-{}", std::process::id())),
+            "{head}"
+        );
         assert!(head.matches(':').count() <= 2, "{head}");
         assert!(script(&scratch, &["nope"]).is_err());
         let _ = std::fs::remove_dir_all(&scratch);
