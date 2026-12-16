@@ -36,8 +36,8 @@ type SshFields = Pick<RemoteSession, "host_ssh_target" | "harness" | "session_id
  *
  * Everything the remote reports is untrusted: a control character (a bracketed-paste escape, a newline)
  * would run on paste, so such a session gets no command; so does an id or target starting with `-`.
- * The command runs through the remote's login shell (`$SHELL -lc`, best effort for fish/csh), because
- * harness binaries are often on its PATH only. With a tmux pane known it attaches to it (an exact
+ * The command runs through the remote's login shell (`$SHELL -lic`, best effort for fish/csh), because
+ * harness binaries are often on its PATH only; `-i` makes it read `.bashrc`, where `~/.local/bin` is usually added. With a tmux pane known it attaches to it (an exact
  * session match); a background Claude job gets `claude attach`; anything else resumes the session in
  * its folder, which starts a second client on it.
  */
@@ -64,7 +64,7 @@ export function sshAttach(s: SshFields): { command: string; kind: "tmux" | "atta
     inner = resume === null ? null : `cd -- ${shellQuote(s.cwd)} && ${resume}`;
   }
   if (inner === null) return { command: null, reason: `no attach command known for harness ${s.harness}` };
-  return { command: `ssh -t -- ${shellQuote(s.host_ssh_target)} ${shellQuote(`$SHELL -lc ${shellQuote(inner)}`)}`, kind };
+  return { command: `ssh -t -- ${shellQuote(s.host_ssh_target)} ${shellQuote(`$SHELL -lic ${shellQuote(inner)}`)}`, kind };
 }
 
 export function sshAttachCommand(s: SshFields): string | null {

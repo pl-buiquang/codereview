@@ -306,7 +306,7 @@ describe("SessionsView", () => {
     it("builds the ssh attach command per case", () => {
       const base = { host_ssh_target: "koza", harness: "claude", session_id: "abc", cwd: "/home/x/my app", job_id: null, tmux: null };
       expect(sshAttachCommand({ ...base, tmux: { session: "main", window: "@2", pane: "%7", label: null } })).toBe(
-        String.raw`ssh -t -- koza '$SHELL -lc '\''tmux attach -t =main \; select-window -t @2 \; select-pane -t %7'\'''`,
+        String.raw`ssh -t -- koza '$SHELL -lic '\''tmux attach -t =main \; select-window -t @2 \; select-pane -t %7'\'''`,
       );
       expect(sshAttachCommand({ ...base, job_id: "job1" })).toContain("claude attach job1");
       expect(sshAttachCommand(base)).toContain("cd -- ");
