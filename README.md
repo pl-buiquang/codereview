@@ -58,6 +58,9 @@ Each area has a page under [`docs/features/`](docs/features/).
 - **Inbox & Board** — a triage queue for what GitHub says needs you, and a kanban of work in flight
   with an auto-merge monitor and card metadata (plans, links, Claude sessions).
   → [board & inbox](docs/features/board-inbox.md)
+- **GitHub PR artifacts** (preview, opt-in) — read a PR's Artifacts (Copilot summaries, CI reports)
+  in the review and its chat, and publish board-card files or the PR explainer to them.
+  → [PR artifacts](docs/features/pr-artifacts.md)
 - **Focus & AI** — AI-tiered hunks so you read what matters, in-app review runs, a chat panel and
   editable prompts, via the `claude`, `opencode` or `codex` CLI (profiles pick the harness and model).
   → [focus & AI](docs/features/focus-and-ai.md)
