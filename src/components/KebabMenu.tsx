@@ -14,6 +14,7 @@ export function KebabMenu({
   label,
   disabled = false,
   className,
+  triggerClassName = "btn",
   align = "right",
   children,
 }: {
@@ -22,6 +23,7 @@ export function KebabMenu({
   label?: ReactNode;
   disabled?: boolean;
   className?: string;
+  triggerClassName?: string;
   align?: "left" | "right";
   children: (close: () => void) => ReactNode;
 }) {
@@ -88,7 +90,7 @@ export function KebabMenu({
   return (
     <div ref={triggerRef} className={`kebab-menu${className ? ` ${className}` : ""}`}>
       {label != null ? (
-        <button className="btn" title={title} disabled={disabled} onClick={() => setOpen((v) => !v)}>
+        <button className={triggerClassName} title={title} disabled={disabled} onClick={() => setOpen((v) => !v)}>
           {label}
         </button>
       ) : (

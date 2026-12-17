@@ -3942,6 +3942,26 @@ tr.search-current {
   min-height: 0;
   overflow-y: auto;
 }
+.cr-side.collapsed .cr-open-repos {
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.cr-open-repos-more {
+  width: 100%;
+}
+.cr-open-repos-more > .cr-nav-item {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.kebab-menu-pop button.cr-open-repos-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+}
+.kebab-menu-pop button.cr-open-repos-more-item.active {
+  color: var(--accent);
+}
 .cr-open-repos-head {
   padding: 0 10px 4px;
   font-size: 11px;

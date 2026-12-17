@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { identicon } from "../lib/avatar";
@@ -9,10 +9,19 @@ import { unseenRunLines, useUnseenRoutineRuns } from "../lib/routines";
 import { repoLabel, repoShortName } from "../lib/repoLabel";
 import { useUIStore, type HomeSection } from "../store";
 import { Icon, type IconName } from "./icons";
+import { KebabMenu } from "./KebabMenu";
 import { Tooltip } from "./Tooltip";
 import { SyncIndicator } from "./SyncIndicator";
 
 const REPO_DRAG_MIME = "application/x-cr-repo";
+const REPO_ROW_PX = 34;
+const REPO_SEP_PX = 7;
+
+export function visibleRepoCount(total: number, height: number | null): number {
+  if (height == null) return total;
+  const capacity = Math.max(0, Math.floor((height - REPO_SEP_PX) / REPO_ROW_PX));
+  return total <= capacity ? total : Math.max(0, capacity - 1);
+}
 
 const NAV: { key: HomeSection; label: string; icon: IconName }[] = [
   { key: "sessions", label: "Sessions", icon: "terminal" },
@@ -74,6 +83,23 @@ export function HomeNav({
     queryFn: api.listRepositories,
   });
   const openRepos = openRepoIds.flatMap((id) => repos?.find((r) => r.id === id) ?? []);
+  const reposRef = useRef<HTMLDivElement>(null);
+  const [reposHeight, setReposHeight] = useState<number | null>(null);
+  const hasOpenRepos = openRepos.length > 0;
+  useEffect(() => {
+    const el = reposRef.current;
+    if (!collapsed || !el || typeof ResizeObserver === "undefined") {
+      setReposHeight(null);
+      return;
+    }
+    const observer = new ResizeObserver(() => setReposHeight(el.clientHeight));
+    observer.observe(el);
+    setReposHeight(el.clientHeight);
+    return () => observer.disconnect();
+  }, [collapsed, hasOpenRepos]);
+  const visibleCount = collapsed ? visibleRepoCount(openRepos.length, reposHeight) : openRepos.length;
+  const shownRepos = openRepos.slice(0, visibleCount);
+  const hiddenRepos = openRepos.slice(visibleCount);
 
   const go = (fn: () => void) => () => {
     fn();
@@ -116,13 +142,13 @@ export function HomeNav({
         })}
       </div>
       {openRepos.length > 0 && (
-        <div className="cr-nav cr-open-repos">
+        <div ref={reposRef} className="cr-nav cr-open-repos">
           {collapsed ? (
             <div className="cr-open-repos-sep" />
           ) : (
             <div className="cr-open-repos-head">Open</div>
           )}
-          {openRepos.map((repo) => {
+          {shownRepos.map((repo) => {
             const label = repoLabel(repo);
             return (
               <Tooltip key={repo.id} content={label}>
@@ -188,6 +214,44 @@ export function HomeNav({
               </Tooltip>
             );
           })}
+          {hiddenRepos.length > 0 && (
+            <KebabMenu
+              title={`${hiddenRepos.length} more repositories`}
+              label={`+${hiddenRepos.length}`}
+              align="left"
+              className="cr-open-repos-more"
+              triggerClassName={`cr-nav-item${
+                onHome && hiddenRepos.some((r) => r.id === homeRepoId) ? " active" : ""
+              }`}
+            >
+              {(close) =>
+                hiddenRepos.map((repo) => {
+                  const label = repoLabel(repo);
+                  return (
+                    <button
+                      key={repo.id}
+                      role="menuitem"
+                      className={`cr-open-repos-more-item${onHome && homeRepoId === repo.id ? " active" : ""}`}
+                      onClick={() => {
+                        close();
+                        openRepo(repo.id);
+                        onNavigate?.();
+                      }}
+                      onMouseDown={(e) => {
+                        if (e.button === 1) e.preventDefault();
+                      }}
+                      onAuxClick={(e) => {
+                        if (e.button === 1) closeRepo(repo.id);
+                      }}
+                    >
+                      <img className="cr-open-repo-avatar" src={identicon(label)} alt="" />
+                      {label}
+                    </button>
+                  );
+                })
+              }
+            </KebabMenu>
+          )}
         </div>
       )}
       <div className="cr-side-foot cr-nav">

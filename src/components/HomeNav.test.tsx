@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -20,7 +20,7 @@ vi.mock("../lib/api", () => ({
   },
 }));
 
-import { HomeNav } from "./HomeNav";
+import { HomeNav, visibleRepoCount } from "./HomeNav";
 import { useUIStore } from "../store";
 import { useSettingsStore } from "../lib/settings";
 
@@ -172,5 +172,61 @@ describe("HomeNav", () => {
 
     // "ci" is off by default and "snoozed" is snoozed: only "ready" counts.
     expect(await screen.findByTitle("1 card needs your action")).toHaveTextContent("1");
+  });
+});
+
+describe("visibleRepoCount", () => {
+  it("shows every repo without a measured height", () => {
+    expect(visibleRepoCount(5, null)).toBe(5);
+  });
+
+  it("shows every repo when they all fit", () => {
+    expect(visibleRepoCount(3, 7 + 3 * 34)).toBe(3);
+    expect(visibleRepoCount(2, 500)).toBe(2);
+  });
+
+  it("keeps one slot for the overflow button when they do not fit", () => {
+    expect(visibleRepoCount(4, 7 + 3 * 34)).toBe(2);
+    expect(visibleRepoCount(4, 0)).toBe(0);
+  });
+});
+
+describe("HomeNav collapsed overflow", () => {
+  const originalRO = globalThis.ResizeObserver;
+  beforeEach(() => {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(7 + 2 * 34);
+    listRepositories.mockResolvedValue([1, 2, 3, 4].map((id) => ({
+      id, local_path: `/p/${id}`, remote_owner: "acme", remote_name: `r${id}`,
+    })));
+    useUIStore.setState({ openRepoIds: [1, 2, 3, 4], homeRepoId: 4 });
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = originalRO;
+    vi.restoreAllMocks();
+  });
+
+  it("moves repos that do not fit into a dropdown", async () => {
+    const onNavigate = vi.fn();
+    const user = userEvent.setup();
+    renderNav(true, onNavigate);
+
+    expect(await screen.findByLabelText("acme/r1")).toBeInTheDocument();
+    expect(screen.queryByLabelText("acme/r2")).not.toBeInTheDocument();
+    const more = screen.getByTitle("3 more repositories");
+    expect(more).toHaveTextContent("+3");
+    expect(more).toHaveClass("active");
+
+    await user.click(more);
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["acme/r2", "acme/r3", "acme/r4"]);
+    await user.click(items[0]);
+    expect(useUIStore.getState().homeRepoId).toBe(2);
+    expect(onNavigate).toHaveBeenCalled();
+    expect(screen.queryByRole("menuitem")).not.toBeInTheDocument();
   });
 });
