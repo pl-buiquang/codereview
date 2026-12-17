@@ -105,7 +105,8 @@ Cost and token history of the app's AI runs. See [focus-and-ai.md](focus-and-ai.
 ## Logs
 
 - **Log level**: Error, Warning (default), Info, Debug (verbose: traces every backend call, sync, git/gh command and query refetch).
-- Shows the log file path (**Copy path**, **Open**), a **Refresh** button, and the last 400 lines, auto-refreshed every 3 seconds. The file rotates to `.log.old` past 5 MB.
+- Shows the log file path (**Copy path**, **Open**), a **Refresh** button, and the last 400 lines, auto-refreshed every 3 seconds. The file rotates past 5 MB and the last five files are kept (`.log.1` newest … `.log.5` oldest). Each entry is one line, and a run of identical entries is folded into one `… previous line repeated N×` line.
+- **Record my activity (local only)** (off by default): appends what you do to `activity/YYYY-MM.jsonl` in the app-data directory, one JSON object per line with `ts`, `session` (one per launch) and `kind`: `app_start`/`app_exit`, `focus` (window visible/focused), `view` (tab, home section, review/repo id), `action` (every state-changing command with its outcome, duration and its ids/flags/short args; comment bodies and other free text are left out) and `shortcut`. The files are never rotated or deleted and nothing leaves the machine. The row shows the folder, its size, **Copy path** and **Open**.
 
 ## Themes
 

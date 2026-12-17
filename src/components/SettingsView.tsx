@@ -200,7 +200,60 @@ function LogsSection() {
             ? logQuery.data
             : "Nothing logged yet."}
       </pre>
+      <ActivityRows />
     </section>
+  );
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function ActivityRows() {
+  const enabled = useSettingsStore((s) => s.activityTracking);
+  const setEnabled = useSettingsStore((s) => s.setActivityTracking);
+  const status = useQuery({ queryKey: ["activity-status", enabled], queryFn: api.activityStatus, refetchInterval: 10000 });
+  const dir = status.data?.dir;
+
+  const copyDir = () => {
+    if (!dir) return;
+    navigator.clipboard.writeText(dir).then(
+      () => toast.info("Copied activity folder path"),
+      (e) => toast.error(String(e)),
+    );
+  };
+
+  return (
+    <>
+      <label
+        className="settings-row"
+        title="Append every action you take (commands, screens, shortcuts, window focus) to monthly JSONL files on this machine, to study how you use the app over time. Comment bodies and other free text are left out. Nothing is sent anywhere, and the files are never rotated or deleted."
+      >
+        <span>Record my activity (local only)</span>
+        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+      </label>
+      <div className="settings-row">
+        <span>Activity folder</span>
+        <span className="settings-control">
+          <code className="mono settings-log-path" title={dir}>
+            {dir ?? "…"}
+          </code>
+          <span className="muted">{status.data ? formatSize(status.data.bytes) : ""}</span>
+          <button className="btn btn-sm" disabled={!dir} onClick={copyDir}>
+            Copy path
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={!dir || !status.data?.bytes}
+            onClick={() => dir && api.openInDefaultApp(dir).catch((e) => toast.error(String(e)))}
+          >
+            Open
+          </button>
+        </span>
+      </div>
+    </>
   );
 }
 
