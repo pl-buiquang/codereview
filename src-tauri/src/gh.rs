@@ -44,6 +44,43 @@ impl GhRepo {
     }
 }
 
+fn failure_message(stderr: &[u8], stdout: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr).trim().to_string();
+    match api_error_details(stdout) {
+        Some(details) => format!("{stderr}: {details}"),
+        None => stderr,
+    }
+}
+
+fn api_error_details(stdout: &[u8]) -> Option<String> {
+    let body: serde_json::Value = serde_json::from_slice(stdout).ok()?;
+    let str_of =
+        |v: &serde_json::Value, k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    let mut parts: Vec<String> = str_of(&body, "message").into_iter().collect();
+    for e in body
+        .get("errors")
+        .and_then(|e| e.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let text = match e.as_str() {
+            Some(s) => s.to_string(),
+            None => [
+                str_of(e, "field"),
+                str_of(e, "message").or_else(|| str_of(e, "code")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" "),
+        };
+        if !text.is_empty() {
+            parts.push(text);
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
 /// Run a `gh` command in the given repo context. Returns stdout on success.
 pub fn run_gh(ctx: &GhRepo, args: &[&str]) -> AppResult<String> {
     let started = std::time::Instant::now();
@@ -61,7 +98,7 @@ pub fn run_gh(ctx: &GhRepo, args: &[&str]) -> AppResult<String> {
     })?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stderr = failure_message(&output.stderr, &output.stdout);
         crate::logging::warn(&format!("[gh] `gh {}` failed: {stderr}", args.join(" ")));
         return Err(AppError::Gh(stderr));
     }
@@ -100,7 +137,7 @@ pub fn run_gh_stdin(ctx: &GhRepo, args: &[&str], input: &str) -> AppResult<Strin
         .wait_with_output()
         .map_err(|e| AppError::Gh(format!("gh failed: {e}")))?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stderr = failure_message(&output.stderr, &output.stdout);
         crate::logging::warn(&format!("[gh] `gh {}` failed: {stderr}", args.join(" ")));
         return Err(AppError::Gh(stderr));
     }
@@ -2578,6 +2615,21 @@ pub fn fetch_notifications(since: &str) -> AppResult<Vec<Notification>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn api_error_details_reads_github_422_body() {
+        let body = br#"{"message":"Unprocessable Entity","errors":["Line could not be resolved",{"resource":"PullRequestReviewComment","field":"pull_request_review_thread.line","code":"custom","message":"must be part of the diff"}],"status":"422"}"#;
+        assert_eq!(
+            super::failure_message(b"gh: Unprocessable Entity (HTTP 422)\n", body),
+            "gh: Unprocessable Entity (HTTP 422): Unprocessable Entity; Line could not be resolved; pull_request_review_thread.line must be part of the diff"
+        );
+    }
+
+    #[test]
+    fn failure_message_keeps_stderr_when_stdout_is_not_json() {
+        assert_eq!(super::failure_message(b"boom\n", b"plain text"), "boom");
+        assert_eq!(super::failure_message(b"boom", b""), "boom");
+    }
+
     #[test]
     fn mirrored_comments_without_reactions_still_deserialize() {
         let json = r#"{"id":"C","databaseId":1,"author":null,"body":"b","createdAt":"t","url":"u","diffHunk":null,"outdated":false}"#;
