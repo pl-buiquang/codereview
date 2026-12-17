@@ -941,6 +941,7 @@ mod tests {
             body: "generated".into(),
             generated: true,
             cost: None,
+            path: None,
         };
         let mut hooked = SessionSummary {
             generated: false,

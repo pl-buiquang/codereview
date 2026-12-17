@@ -159,8 +159,9 @@ describe("SessionsView", () => {
               by_model: { "claude-opus-5-5": { msgs: 34, usd: 2.67, in: 66, out: 24868, cache_read: 1, cache_write: 1 } },
               unpriced_msgs: 0,
             },
+            path: "/Users/me/notes/summaries/h1.md",
           },
-          { date: "2026-10-16 10:00", title: null, body: "## Goal\nFirst run", generated: false, cost: null },
+          { date: "2026-10-16 10:00", title: null, body: "## Goal\nFirst run", generated: false, cost: null, path: null },
         ],
       }),
       session({ session_id: "h2", name: "plain", live: false, pid: null, tmux: null, focus: "not_live" }),
@@ -173,6 +174,12 @@ describe("SessionsView", () => {
     await userEvent.click(screen.getByRole("button", { name: /show summary/i }));
     expect(screen.getByText("Second run")).toBeInTheDocument();
     expect(screen.getByText("First run")).toBeInTheDocument();
+    const copyPath = screen.getByRole("button", { name: "Copy summary path" });
+    expect(copyPath).toHaveAttribute("title", "Copy summary path: ~/notes/summaries/h1.md");
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await userEvent.click(copyPath);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("/Users/me/notes/summaries/h1.md"));
     expect(screen.getByText("2026-10-16 11:00")).toBeInTheDocument();
   });
 
@@ -184,7 +191,7 @@ describe("SessionsView", () => {
         ...live,
         name: "Fix the flaky test",
         original_name: "live one",
-        summaries: [{ date: new Date().toISOString(), title: "Fix the flaky test", body: "## Goal\nStabilise CI", generated: true, cost: null }],
+        summaries: [{ date: new Date().toISOString(), title: "Fix the flaky test", body: "## Goal\nStabilise CI", generated: true, cost: null, path: null }],
       },
     ]));
     generateLiveSessionSummary.mockResolvedValue({});
@@ -207,7 +214,7 @@ describe("SessionsView", () => {
         pid: null,
         tmux: null,
         focus: "not_live",
-        summaries: [{ date: new Date().toISOString(), title: "Gen title", body: "## Goal\nKept", generated: true, cost: null }],
+        summaries: [{ date: new Date().toISOString(), title: "Gen title", body: "## Goal\nKept", generated: true, cost: null, path: null }],
       }),
     ]));
     renderView();
@@ -388,7 +395,7 @@ describe("helpers", () => {
       name: "Fix login",
       git_branch: "fix/oauth",
       cwd: "/Users/me/projects/back",
-      summaries: [{ date: null, title: null, body: "Patched the token refresh", generated: false, cost: null }],
+      summaries: [{ date: null, title: null, body: "Patched the token refresh", generated: false, cost: null, path: null }],
     });
     expect(matchesSessionSearch(s, "")).toBe(true);
     expect(matchesSessionSearch(s, "  ")).toBe(true);

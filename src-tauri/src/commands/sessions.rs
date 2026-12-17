@@ -75,6 +75,7 @@ fn load_generated_summaries(conn: &Connection) -> AppResult<HashMap<String, Sess
                     date: Some(r.get(3)?),
                     generated: true,
                     cost: None,
+                    path: None,
                 },
             ))
         })?
@@ -249,6 +250,7 @@ pub async fn generate_live_session_summary(
         body,
         generated: true,
         cost: None,
+        path: None,
     })
 }
 

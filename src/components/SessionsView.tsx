@@ -153,11 +153,12 @@ function TerminalSessions() {
   const filteredHistory = history.filter((s) => matchesSessionSearch(s, historySearch));
   const filtering = historySearch.trim() !== "";
 
-  const copyCommand = (command: string, what: string) =>
-    navigator.clipboard.writeText(command).then(
-      () => toast.info(`${what} command copied to clipboard`),
+  const copyText = (text: string, message: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => toast.info(message),
       (e) => toast.error(`Could not copy: ${String(e)}`),
     );
+  const copyCommand = (command: string, what: string) => copyText(command, `${what} command copied to clipboard`);
 
   return (
     <section className="cr-main">
@@ -287,6 +288,7 @@ function TerminalSessions() {
             )}
             {filteredHistory.map((s) => {
               const cmd = resumeCommand(s);
+              const summaryPath = s.summaries?.find((x) => x.path)?.path ?? null;
               return (
                 <SessionRow
                   key={isRemote(s) ? remoteKey(s) : s.session_id}
@@ -299,6 +301,7 @@ function TerminalSessions() {
                     isRemote(s) ? (
                       <CopySshButton session={s} onCopy={copyCommand} />
                     ) : (
+                    <>
                     <div className="btn-split">
                       <button
                         className="btn btn-sm"
@@ -318,6 +321,17 @@ function TerminalSessions() {
                         <Icon name="copy" size={12} />
                       </button>
                     </div>
+                    {summaryPath && (
+                      <button
+                        className="btn btn-sm"
+                        title={`Copy summary path: ${tildePath(summaryPath)}`}
+                        aria-label="Copy summary path"
+                        onClick={() => copyText(summaryPath, "Summary path copied to clipboard")}
+                      >
+                        <Icon name="file" size={12} />
+                      </button>
+                    )}
+                    </>
                     )
                   }
                 />

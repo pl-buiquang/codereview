@@ -1017,6 +1017,7 @@ export interface SessionSummary {
   body: string;
   generated: boolean; // made by the app's Generate button, not the SessionEnd hook
   cost: SessionCost | null; // hook-written summaries only
+  path: string | null;
 }
 
 /** A live session matched to a PR card (via claude_session meta or head-branch checkout). */

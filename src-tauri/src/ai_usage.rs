@@ -640,6 +640,7 @@ mod tests {
                 )]),
                 ..Default::default()
             }),
+            path: None,
         };
         let sessions = HashMap::from([
             (

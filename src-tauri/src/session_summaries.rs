@@ -55,6 +55,7 @@ pub struct SessionSummary {
     pub generated: bool,
     /// Cumulative over the whole transcript, so the newest summary of a session holds its total.
     pub cost: Option<SessionCost>,
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,11 +81,12 @@ pub fn load(dir: &Path) -> HashMap<String, Vec<SessionSummary>> {
             Some((m, p)) if *m == mtime => p.clone(),
             _ => {
                 let p = fs::read_to_string(&path).ok().and_then(|s| parse(&s));
-                cache.insert(path, (mtime, p.clone()));
+                cache.insert(path.clone(), (mtime, p.clone()));
                 p
             }
         };
-        if let Some(p) = parsed {
+        if let Some(mut p) = parsed {
+            p.summary.path = Some(path.display().to_string());
             out.entry(p.session_id).or_default().push(p.summary);
         }
     }
@@ -143,6 +145,7 @@ fn parse(content: &str) -> Option<ParsedSummary> {
             body,
             generated: false,
             cost,
+            path: None,
         },
     })
 }
@@ -318,6 +321,14 @@ mod tests {
         assert_eq!(map.len(), 1);
         let bodies: Vec<_> = map["s1"].iter().map(|s| s.body.as_str()).collect();
         assert_eq!(bodies, ["new", "old"]);
+        let paths: Vec<_> = map["s1"].iter().map(|s| s.path.clone().unwrap()).collect();
+        assert_eq!(
+            paths,
+            [
+                dir.join("sub/b.md").display().to_string(),
+                dir.join("a.md").display().to_string()
+            ]
+        );
     }
 
     #[test]
