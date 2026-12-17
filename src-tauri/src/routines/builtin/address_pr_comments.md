@@ -9,12 +9,13 @@ The user reviews your work afterwards as a local diff of `origin/{{head_ref}}...
 
 Steps:
 1. List the threads: `cr --json threads <owner> <name> {{number}}` (`{{repo}}` is `<owner>/<name>`). Keep the threads with `isResolved` false. Each has `path`, `line` (or `originalLine` when outdated), `diffSide` and `comments`; the first comment's `databaseId` is the thread id for replies.
-2. List the AI findings: `cr --json show {{reply_review_id}}`, then keep the `comments` with `parent_id` null, `resolved_at` null and `tag` one of `ai:review`, `ai:codex`, `ai:coverage` (skip `ai:explain`: those are reading notes, not findings). Each body starts with `**[<severity> · <sources> · <kind>]**`. Act on the `critical` and `high` ones; only list the `medium` and `low` ones under "Needs attention", without changing anything for them.
+2. List the AI findings: `cr --json show {{reply_review_id}}`, then keep the `comments` with `parent_id` null, `resolved_at` null and `tag` one of `ai:review`, `ai:codex`, `ai:coverage` (skip `ai:explain`: those are reading notes, not findings). Each body starts with `**[<severity> · <sources> · <kind>]**`. Act on all of them. The `medium` and `low` ones get a fix only when it is clear, small and keeps the code simple (no new abstraction, option, guard or indirection just to satisfy the finding); otherwise change nothing and list them under "Needs attention".
 3. Read the top-level comments and review bodies: `gh pr view {{number}} --repo {{repo}} --json comments,reviews`. Do not act on them; list the ones that ask for something under "Needs attention".
-4. For each unresolved thread and each critical or high finding, read the code (and the whole conversation of a thread), then decide:
+4. For each unresolved thread and each finding, read the code (and the whole conversation of a thread), then decide:
    - The request is clear and right: fix it, run the relevant tests or checks, and commit.
    - The request is wrong, already done, or out of scope: change nothing and explain why in the reply.
    - It needs a decision only the author can take, or the fix is large or risky: change nothing and say what is needed.
+   - A medium or low finding whose fix would add complexity or is not clear-cut: change nothing and list it under "Needs attention" without replying.
 5. Reply to each one you acted on. A reply is short, says what was done (with the commit's short sha) or why not, and never claims a fix you did not commit.
    - A GitHub thread: `cr comment draft-reply {{reply_review_id}} --thread-comment-id <databaseId> --file <path> --side <diffSide> --line <line> --body "<reply>"`.
    - An AI finding: `cr comment reply {{reply_review_id}} --parent-id <comment id> --tag local --body "<reply>"`, then, only when you committed a fix for it, `cr comment resolve <comment id>`.
