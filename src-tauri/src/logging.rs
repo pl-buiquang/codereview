@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-/// Log files roll over to `.old` past this size rather than growing unbounded.
+/// Log files roll over to `.log.1` past this size rather than growing unbounded.
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
+const ROTATED_FILES: u32 = 5;
 
 /// The directory the active log file lives in, managed as Tauri state
 /// alongside `db::DbPath` (same directory as the database).
@@ -29,25 +31,81 @@ const LEVEL_FILE: &str = "log-level";
 /// grow the log far past `MAX_LOG_BYTES` between launches.
 const ROLL_CHECK_EVERY: u32 = 500;
 
+fn rotated_path(path: &Path, n: u32) -> PathBuf {
+    path.with_extension(format!("log.{n}"))
+}
+
+fn rotate(path: &Path) {
+    let legacy = path.with_extension("log.old");
+    if legacy.exists() && !rotated_path(path, 1).exists() {
+        let _ = std::fs::rename(&legacy, rotated_path(path, 1));
+    }
+    let _ = std::fs::remove_file(rotated_path(path, ROTATED_FILES));
+    for n in (1..ROTATED_FILES).rev() {
+        let _ = std::fs::rename(rotated_path(path, n), rotated_path(path, n + 1));
+    }
+    let _ = std::fs::rename(path, rotated_path(path, 1));
+}
+
+struct Sink {
+    file: File,
+    last: Option<(String, String)>,
+    repeats: u32,
+}
+
+impl Sink {
+    fn new(file: File) -> Self {
+        Sink {
+            file,
+            last: None,
+            repeats: 0,
+        }
+    }
+
+    fn flush_repeats(&mut self, ts: &str) {
+        if self.repeats > 0 {
+            let _ = writeln!(
+                self.file,
+                "{ts} [INFO] logging: … previous line repeated {}×",
+                self.repeats
+            );
+            self.repeats = 0;
+        }
+    }
+
+    fn write(&mut self, ts: &str, level: log::Level, target: &str, message: &str) {
+        let message = message.trim_end().replace('\n', " ⏎ ");
+        if let Some((t, m)) = &self.last {
+            if t == target && *m == message {
+                self.repeats += 1;
+                return;
+            }
+        }
+        self.flush_repeats(ts);
+        let _ = writeln!(self.file, "{ts} [{level}] {target}: {message}");
+        self.last = Some((target.to_string(), message));
+    }
+}
+
 struct FileLogger {
-    file: Mutex<File>,
+    sink: Mutex<Sink>,
     path: PathBuf,
     writes: AtomicU32,
 }
 
 impl FileLogger {
-    /// Roll the log to `.old` once it's oversized and reopen a fresh file.
-    fn roll_if_needed(&self, file: &mut File) {
-        if file.metadata().map(|m| m.len()).unwrap_or(0) <= MAX_LOG_BYTES {
+    /// Roll the log once it's oversized and reopen a fresh file.
+    fn roll_if_needed(&self, sink: &mut Sink) {
+        if sink.file.metadata().map(|m| m.len()).unwrap_or(0) <= MAX_LOG_BYTES {
             return;
         }
-        let _ = std::fs::rename(&self.path, self.path.with_extension("log.old"));
+        rotate(&self.path);
         if let Ok(fresh) = OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)
         {
-            *file = fresh;
+            sink.file = fresh;
         }
     }
 }
@@ -61,25 +119,24 @@ impl log::Log for FileLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let Ok(mut file) = self.file.lock() else {
+        let Ok(mut sink) = self.sink.lock() else {
             return;
         };
         if self.writes.fetch_add(1, Ordering::Relaxed) % ROLL_CHECK_EVERY == ROLL_CHECK_EVERY - 1 {
-            self.roll_if_needed(&mut file);
+            self.roll_if_needed(&mut sink);
         }
-        let _ = writeln!(
-            file,
-            "{} [{}] {}: {}",
-            crate::clock::now_rfc3339(),
+        sink.write(
+            &crate::clock::now_rfc3339(),
             record.level(),
             record.target(),
-            record.args()
+            &record.args().to_string(),
         );
     }
 
     fn flush(&self) {
-        if let Ok(mut file) = self.file.lock() {
-            let _ = file.flush();
+        if let Ok(mut sink) = self.sink.lock() {
+            sink.flush_repeats(&crate::clock::now_rfc3339());
+            let _ = sink.file.flush();
         }
     }
 }
@@ -143,17 +200,17 @@ pub fn frontend(level: &str, target: &str, message: &str) {
 }
 
 /// Install the global logger, writing to `log_file_path(dir)`. Rolls the
-/// previous file to `<name>.old` once it exceeds `MAX_LOG_BYTES`. A second
+/// previous file to `<name>.1` once it exceeds `MAX_LOG_BYTES`. A second
 /// call anywhere in the process (there should only ever be one) is a no-op.
 pub fn init(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let path = log_file_path(dir);
     if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_LOG_BYTES {
-        let _ = std::fs::rename(&path, path.with_extension("log.old"));
+        rotate(&path);
     }
     let file = OpenOptions::new().create(true).append(true).open(&path)?;
     let logger = FileLogger {
-        file: Mutex::new(file),
+        sink: Mutex::new(Sink::new(file)),
         path,
         writes: AtomicU32::new(0),
     };
@@ -227,8 +284,70 @@ mod tests {
         let path = log_file_path(dir.path());
         std::fs::write(&path, "x".repeat((MAX_LOG_BYTES + 1) as usize)).unwrap();
         init(dir.path()).unwrap();
-        assert!(path.with_extension("log.old").exists());
+        assert!(rotated_path(&path, 1).exists());
         // The logger starts a fresh, small file rather than appending to the huge one.
         assert!(std::fs::metadata(&path).unwrap().len() < MAX_LOG_BYTES);
+    }
+
+    #[test]
+    fn rotate_keeps_the_last_files_and_migrates_the_legacy_old_file() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(path.with_extension("log.old"), "legacy").unwrap();
+        for gen in 0..ROTATED_FILES + 1 {
+            std::fs::write(&path, format!("gen{gen}")).unwrap();
+            rotate(&path);
+        }
+        assert!(!path.exists());
+        assert!(!rotated_path(&path, ROTATED_FILES + 1).exists());
+        assert!(!path.with_extension("log.old").exists());
+        let newest = std::fs::read_to_string(rotated_path(&path, 1)).unwrap();
+        let oldest = std::fs::read_to_string(rotated_path(&path, ROTATED_FILES)).unwrap();
+        assert_eq!(newest, format!("gen{ROTATED_FILES}"));
+        assert_eq!(oldest, "gen1");
+    }
+
+    fn sink_in(dir: &TempDir) -> (Sink, PathBuf) {
+        let path = dir.path().join("app.log");
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        (Sink::new(file), path)
+    }
+
+    #[test]
+    fn sink_writes_multi_line_messages_on_one_line() {
+        let dir = TempDir::new().unwrap();
+        let (mut sink, path) = sink_in(&dir);
+        sink.write(
+            "t",
+            log::Level::Warn,
+            "gh",
+            "failed\ncheck your connection\n",
+        );
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "t [WARN] gh: failed ⏎ check your connection\n"
+        );
+    }
+
+    #[test]
+    fn sink_folds_identical_consecutive_entries() {
+        let dir = TempDir::new().unwrap();
+        let (mut sink, path) = sink_in(&dir);
+        for _ in 0..4 {
+            sink.write("t1", log::Level::Warn, "gh", "timeout");
+        }
+        sink.write("t2", log::Level::Warn, "gh", "other");
+        sink.write("t3", log::Level::Warn, "sync", "other");
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "t1 [WARN] gh: timeout\n\
+             t2 [INFO] logging: … previous line repeated 3×\n\
+             t2 [WARN] gh: other\n\
+             t3 [WARN] sync: other\n"
+        );
     }
 }

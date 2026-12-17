@@ -190,7 +190,7 @@ function LogsSection() {
         </span>
       </div>
       <p className="muted settings-log-hint">
-        Last {LOG_LINES} lines. Rotates to <code className="mono">.log.old</code> past 5&nbsp;MB. Auto-refreshes
+        Last {LOG_LINES} lines. Rotates past 5&nbsp;MB, keeping the last five files (<code className="mono">.log.1</code>–<code className="mono">.log.5</code>). Auto-refreshes
         every few seconds while this page is open.
       </p>
       <pre className="settings-log-view">
