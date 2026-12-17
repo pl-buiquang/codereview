@@ -527,8 +527,40 @@ fn open_fixup_review(app: &AppHandle, run: &RoutineRun, summary: &str) -> AppRes
         .as_deref()
         .and_then(|p| crate::worktree::current_branch(std::path::Path::new(p)))
         .unwrap_or(source.head_ref);
-    review::create_fixup_review_impl(&conn, source_id, &head, run.id, summary)?;
+    let dir = match cwd {
+        Some(p) => PathBuf::from(p),
+        None => review::get_repository(&conn, source.repo_id)?
+            .local_path
+            .map(PathBuf::from)
+            .ok_or_else(|| AppError::Other("the PR's repository has no local clone".into()))?,
+    };
+    if commits_ahead(&dir, &head)? == 0 {
+        log::info!(target: "routines", "run {}: no new commits on {head}, no fixup review", run.id);
+        return Ok(());
+    }
+    let created = review::create_fixup_review_impl(&conn, source_id, &head, run.id, summary)?;
+    drop(conn);
+    let _ = app.emit(
+        "deep-link-action",
+        crate::deep_link::DeepLinkAction::OpenReview {
+            review_id: created.id,
+        },
+    );
     Ok(())
+}
+
+fn commits_ahead(dir: &std::path::Path, head: &str) -> AppResult<i64> {
+    let out = crate::git::run_git(
+        dir,
+        &[
+            "rev-list",
+            "--count",
+            &format!("refs/remotes/origin/{head}..{head}"),
+        ],
+    )?;
+    out.trim()
+        .parse()
+        .map_err(|_| AppError::Other(format!("unexpected `git rev-list --count` output: {out}")))
 }
 
 fn layer(routine: &Routine) -> String {
@@ -1003,6 +1035,37 @@ mod tests {
     use super::*;
     use crate::ai::profiles::{save, AiProfileInput};
     use crate::db::open_memory;
+
+    #[test]
+    fn commits_ahead_counts_local_commits_past_origin() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "feat"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&["update-ref", "refs/remotes/origin/feat", "HEAD"]);
+        assert_eq!(commits_ahead(dir, "feat").unwrap(), 0);
+        git(&["commit", "-q", "--allow-empty", "-m", "fix"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "fix 2"]);
+        assert_eq!(commits_ahead(dir, "feat").unwrap(), 2);
+        assert!(commits_ahead(dir, "missing").is_err());
+    }
 
     fn profile(conn: &mut Connection, model: &str) -> i64 {
         let input = AiProfileInput {

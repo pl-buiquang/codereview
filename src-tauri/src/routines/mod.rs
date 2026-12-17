@@ -567,7 +567,7 @@ pub const DEFAULTS: &[Defaults] = &[
     Defaults {
         key: ADDRESS_PR_COMMENTS_KEY,
         name: "Address PR comments",
-        description: "Fix what the PR's unresolved review threads and the critical or high AI findings of its review ask for, with local commits in its worktree (never pushed). Draft a reply per thread in the PR's review, reply to and resolve the findings, then open a local review of the commits with a summary of what was done and what needs attention. Approve & merge there pushes them.",
+        description: "Fix what the PR's unresolved review threads and the AI findings of its review ask for (critical and high ones, plus medium and low ones with a clear, simple fix), with local commits in its worktree (never pushed). Draft a reply per thread in the PR's review, reply to and resolve the findings, then, when it made commits, open a local review of them with a summary of what was done and what needs attention. Approve & merge there pushes them.",
         context_type: "pr",
         prompt_template: "Address the unresolved review threads and AI review findings of {{repo}}#{{number}} ({{url}}), following the routine instructions.",
         system_prompt: ADDRESS_PR_COMMENTS_SYSTEM,

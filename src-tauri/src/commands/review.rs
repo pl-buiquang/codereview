@@ -41,7 +41,7 @@ pub(crate) fn get_target(conn: &Connection, id: i64) -> AppResult<Target> {
     .map_err(Into::into)
 }
 
-fn get_repository(conn: &Connection, id: i64) -> AppResult<Repository> {
+pub(crate) fn get_repository(conn: &Connection, id: i64) -> AppResult<Repository> {
     conn.query_row(
         "SELECT * FROM repository WHERE id = ?1",
         params![id],

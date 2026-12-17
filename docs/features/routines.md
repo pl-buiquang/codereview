@@ -97,11 +97,12 @@ stack instructions.
 worktree, the same checkout the review chat uses, even if it is dirty or ahead of origin. It fixes what is clear
 with local commits on the PR branch and never pushes. It drafts one reply per thread in the PR's latest draft
 review, ready for *Publish draft replies*. It also takes the AI findings of that review (`ai:review`,
-`ai:codex`, `ai:coverage`): it acts on the critical and high ones, replying with a `local`-tagged comment and
-resolving the finding when it committed a fix. Medium and low findings, top-level comments and review bodies are
-only listed. When it ends, the
-app opens a local review of `origin/<branch>...<branch>`, the commits not pushed yet, with the run's summary
-(*Actions taken*, *Needs attention*) as its body.
+`ai:codex`, `ai:coverage`): it acts on the critical and high ones, and on the medium and low ones whose fix is
+clear, small and keeps the code simple, replying with a `local`-tagged comment and resolving the finding when it
+committed a fix. Other medium and low findings, top-level comments and review bodies are only listed. When it
+ends with new commits, the app creates a local review of `origin/<branch>...<branch>`, the commits not pushed
+yet, with the run's summary (*Actions taken*, *Needs attention*) as its body, and switches to it. A run that
+committed nothing creates no review.
 
 That review keeps two links: the PR target (`target.source_target_id`) and the run (`review.routine_run_id`). In
 its header:
