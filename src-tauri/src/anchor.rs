@@ -89,6 +89,51 @@ fn parse_range(range: &str) -> Option<(i64, i64)> {
     }
 }
 
+/// The lines of a multi-file diff a review comment can anchor to: per file, each
+/// hunk's line span on the LEFT (old) and RIGHT (new) side.
+#[derive(Debug, Default)]
+pub struct DiffRanges {
+    files: std::collections::HashMap<String, Vec<Hunk>>,
+}
+
+pub fn diff_ranges(diff: &str) -> DiffRanges {
+    let mut ranges = DiffRanges::default();
+    let mut paths: Vec<String> = Vec::new();
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            let (old, new) = crate::commands::focus::split_git_paths(rest);
+            paths = old.into_iter().chain(new).collect();
+            paths.dedup();
+        } else if line.starts_with("@@") {
+            if let Some(hunk) = parse_hunk_header(line) {
+                for path in &paths {
+                    ranges.files.entry(path.clone()).or_default().push(Hunk {
+                        lines: Vec::new(),
+                        ..hunk
+                    });
+                }
+            }
+        }
+    }
+    ranges
+}
+
+impl DiffRanges {
+    /// Whether `start..=end` on `side` (`LEFT` or `RIGHT`) of `path` lies inside one hunk.
+    pub fn contains(&self, path: &str, side: &str, start: i64, end: i64) -> bool {
+        self.files.get(path).is_some_and(|hunks| {
+            hunks.iter().any(|h| {
+                let (first, len) = if side == "LEFT" {
+                    (h.old_start, h.old_len)
+                } else {
+                    (h.new_start, h.new_len)
+                };
+                start >= first && end < first + len
+            })
+        })
+    }
+}
+
 /// Map `line` — valid in the patch's OLD revision — onto the NEW revision.
 /// The input is matched against each hunk's `old_start`/`old_len`, so the caller
 /// must always fetch the diff in the direction `old → new` (pin → current).
@@ -217,6 +262,34 @@ pub fn relocate(old: &[&str], new: &[&str], start: i64, end: i64, predicted: Opt
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn diff_ranges_cover_each_side_of_each_hunk() {
+        let diff = "diff --git a/a.py b/a.py\n\
+index 1..2 100644\n\
+--- a/a.py\n\
++++ b/a.py\n\
+@@ -19,6 +19,9 @@ class A:\n ctx\n+x\n\
+@@ -49,6 +52,10 @@ def f():\n ctx\n\
+diff --git a/old.rs b/new.rs\n\
+--- a/old.rs\n\
++++ b/new.rs\n\
+@@ -1,2 +1,0 @@\n-x\n-y\n";
+        let r = diff_ranges(diff);
+        assert!(r.contains("a.py", "RIGHT", 24, 24));
+        assert!(r.contains("a.py", "RIGHT", 19, 27));
+        assert!(!r.contains("a.py", "RIGHT", 44, 44));
+        assert!(!r.contains("a.py", "RIGHT", 27, 28));
+        assert!(r.contains("a.py", "RIGHT", 61, 61));
+        assert!(!r.contains("a.py", "RIGHT", 62, 62));
+        assert!(!r.contains("a.py", "RIGHT", 24, 55));
+        assert!(r.contains("a.py", "LEFT", 54, 54));
+        assert!(!r.contains("a.py", "LEFT", 55, 55));
+        assert!(r.contains("old.rs", "LEFT", 2, 2));
+        assert!(r.contains("new.rs", "LEFT", 1, 2));
+        assert!(!r.contains("new.rs", "RIGHT", 1, 1));
+        assert!(!r.contains("other.rs", "RIGHT", 1, 1));
+    }
+
     use super::*;
 
     #[test]

@@ -1890,6 +1890,7 @@ pub fn load_detail(conn: &Connection, review_id: i64) -> AppResult<ReviewDetail>
         friendly_name,
         comments,
         viewed_files,
+        outside_diff: Default::default(),
     })
 }
 
@@ -2055,6 +2056,7 @@ fn inline_publish_comments(detail: &ReviewDetail) -> Vec<(&Comment, String)> {
                 && c.github_thread_root_id.is_none()
                 && is_publishable(c)
                 && is_anchored_to(c, &detail.review)
+                && !detail.outside_diff.contains(&c.id)
         })
         .map(|c| {
             let body = export::fold_replies(&c.body, &publishable_replies(&replies, c.id));
@@ -2202,7 +2204,59 @@ fn body_with_file_comments(detail: &ReviewDetail) -> String {
         }
     }
 
+    let outside: Vec<&Comment> = detail
+        .comments
+        .iter()
+        .filter(|c| {
+            detail.outside_diff.contains(&c.id)
+                && is_publishable(c)
+                && is_anchored_to(c, &detail.review)
+        })
+        .collect();
+    if !outside.is_empty() {
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        body.push_str("## Comments outside the diff");
+        for c in outside {
+            body.push_str(&format!(
+                "\n- **{}** {}: {}",
+                c.file_path,
+                line_label(c),
+                folded(c)
+            ));
+        }
+    }
+
     body
+}
+
+fn load_publish_detail(conn: &Connection, review_id: i64) -> AppResult<ReviewDetail> {
+    let mut detail = load_detail(conn, review_id)?;
+    let diff = review_diff_impl(conn, review_id)?;
+    detail.outside_diff = outside_diff_ids(&detail, &diff);
+    Ok(detail)
+}
+
+fn outside_diff_ids(detail: &ReviewDetail, diff: &str) -> std::collections::HashSet<i64> {
+    let ranges = anchor::diff_ranges(diff);
+    detail
+        .comments
+        .iter()
+        .filter(|c| {
+            c.subject_type != "file"
+                && c.origin != "file_view"
+                && c.parent_id.is_none()
+                && c.github_thread_root_id.is_none()
+                && !ranges.contains(
+                    &c.file_path,
+                    &c.side,
+                    c.start_line.unwrap_or(c.line).min(c.line),
+                    c.line,
+                )
+        })
+        .map(|c| c.id)
+        .collect()
 }
 
 /// `L5` for a single line, `L3-L5` for a multi-line range.
@@ -2401,7 +2455,7 @@ fn prepare_publish(review_id: i64, db: &Db) -> AppResult<(ReviewDetail, String, 
     // written before an earlier pin move land on the pin or fold into the body.
     let conn = db.0.lock().unwrap();
     reanchor_review_comments(&conn, &detail)?;
-    let detail = load_detail(&conn, review_id)?;
+    let detail = load_publish_detail(&conn, review_id)?;
 
     Ok((detail, owner, name, number))
 }
@@ -2605,6 +2659,7 @@ pub fn submit_pending_review(review_id: i64, db: State<Db>) -> AppResult<Review>
     let conn = db.0.lock().unwrap();
     let detail = load_detail(&conn, review_id)?;
     let gh_id = ensure_pending(&detail)?;
+    let detail = load_publish_detail(&conn, review_id)?;
     let event = gh_event(detail.review.event.as_deref());
     ensure_submittable(&detail, event)?;
     let number = detail
@@ -4726,6 +4781,7 @@ mod tests {
             friendly_name: None,
             comments,
             viewed_files: vec![],
+            outside_diff: Default::default(),
         }
     }
 
@@ -4871,6 +4927,42 @@ mod tests {
         ));
         let c = &p["comments"][0];
         assert!(c.get("start_line").is_none());
+    }
+
+    #[test]
+    fn comments_outside_the_diff_fold_into_the_body() {
+        let diff = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -19,6 +19,9 @@\n ctx\n";
+        let mut inside = payload_comment(24, None, "RIGHT");
+        inside.id = 1;
+        let mut outside = payload_comment(44, None, "RIGHT");
+        outside.id = 2;
+        outside.body = "out of diff".into();
+        let mut range = payload_comment(27, Some(18), "RIGHT");
+        range.id = 3;
+        let mut d = detail_with(None, "", vec![inside, outside, range]);
+        d.outside_diff = outside_diff_ids(&d, diff);
+        assert_eq!(d.outside_diff, [2, 3].into_iter().collect());
+
+        let p = build_publish_payload(&d);
+        let comments = p["comments"].as_array().unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0]["line"], 24);
+        let body = p["body"].as_str().unwrap();
+        assert!(body.contains("## Comments outside the diff"));
+        assert!(body.contains("- **src/lib.rs** L44: out of diff"));
+        assert!(body.contains("- **src/lib.rs** L18-L27: comment body"));
+        assert!(!body.contains("re-anchored"));
+    }
+
+    #[test]
+    fn a_review_with_only_out_of_diff_comments_is_submittable() {
+        let mut d = detail_with(None, "", vec![payload_comment(44, None, "RIGHT")]);
+        d.outside_diff = outside_diff_ids(
+            &d,
+            "diff --git a/src/lib.rs b/src/lib.rs\n@@ -1,2 +1,2 @@\n",
+        );
+        assert!(inline_publish_comments(&d).is_empty());
+        ensure_submittable(&d, "COMMENT").unwrap();
     }
 
     #[test]

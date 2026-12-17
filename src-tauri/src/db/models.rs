@@ -271,6 +271,8 @@ pub struct ReviewDetail {
     pub comments: Vec<Comment>,
     /// File paths the user has marked "viewed" (collapsed) for this review.
     pub viewed_files: Vec<String>,
+    #[serde(skip)]
+    pub outside_diff: std::collections::HashSet<i64>,
 }
 
 /// Row for the global Reviews list.

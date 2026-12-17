@@ -351,6 +351,7 @@ mod tests {
             friendly_name: None,
             comments,
             viewed_files: vec![],
+            outside_diff: Default::default(),
         }
     }
 
