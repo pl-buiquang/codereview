@@ -48,8 +48,9 @@ export function ExplainerPane({
   const artifactsEnabled = useArtifactsEnabled();
   const publish = useMutation({
     mutationFn: () => api.explainerPublish(reviewId),
-    onSuccess: () => {
-      toast.info("Published the explainer to the PR's Artifacts tab");
+    onSuccess: (warnings) => {
+      if (warnings.length) toast.warning(`Published, with warnings:\n${warnings.join("\n")}`);
+      else toast.info("Published the explainer to the PR's Artifacts tab");
       queryClient.invalidateQueries({ queryKey: ["pr-artifacts"] });
       queryClient.invalidateQueries({ queryKey: ["board"] });
     },

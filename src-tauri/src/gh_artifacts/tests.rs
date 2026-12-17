@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::*;
@@ -245,25 +246,97 @@ fn push_jobs_cover_flagged_files_of_open_prs_only() {
     assert!(push_jobs(&conn, Some(c)).unwrap().is_empty());
 }
 
-#[test]
-fn prepare_picks_the_type_and_warns_about_relative_images() {
-    let dir = std::env::temp_dir().join(format!("cr-art-{}", std::process::id()));
+fn tmp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "cr-art-{tag}-{}-{}",
+        std::process::id(),
+        crate::clock::millis(crate::clock::now())
+    ));
     std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn no_render(_: &Path) -> AppResult<PathBuf> {
+    panic!("must not render")
+}
+
+#[test]
+fn select_picks_the_type_and_warns_about_relative_images() {
+    let dir = tmp_dir("sel");
     let md = dir.join("r.md");
     std::fs::write(&md, "# R\n![x](./x.png)").unwrap();
-    let (kind, body, warning) = prepare(&md).unwrap();
-    assert_eq!(kind, "generic");
-    assert!(body.starts_with("# R"));
-    assert!(warning.unwrap().contains("1 relative image"));
+    let src = publish::select_with(&md, true, &no_render).unwrap();
+    assert_eq!(src.kind, "generic");
+    assert!(src.text.starts_with("# R"));
+    assert!(src.warnings[0].contains("1 relative image"));
     let html = dir.join("r.html");
     std::fs::write(&html, "<p>hi</p>").unwrap();
-    assert_eq!(prepare(&html).unwrap().0, "embedded_html");
-    assert!(prepare(&dir.join("missing.md")).is_err());
+    let src = publish::select_with(&html, true, &no_render).unwrap();
+    assert_eq!(src.kind, "embedded_html");
+    assert!(src.warnings.is_empty());
+    assert!(publish::select_with(&dir.join("missing.md"), true, &no_render).is_err());
     assert_ne!(
         content_hash("generic", "a"),
         content_hash("embedded_html", "a")
     );
     assert_eq!(content_hash("generic", "a"), content_hash("generic", "a"));
+}
+
+#[test]
+fn a_fresh_static_copy_is_published_instead_of_the_page() {
+    let dir = tmp_dir("static");
+    let page = dir.join("5.html");
+    std::fs::write(&page, "<pre class=\"mermaid\">flowchart LR</pre>").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(dir.join("5.static.html"), "<svg></svg>").unwrap();
+    let src = publish::select_with(&page, false, &no_render).unwrap();
+    assert_eq!(src.path, dir.join("5.static.html"));
+    assert_eq!(src.text, "<svg></svg>");
+    assert!(src.warnings.is_empty());
+}
+
+#[test]
+fn a_page_with_diagrams_is_drawn_only_when_asked() {
+    let dir = tmp_dir("render");
+    let page = dir.join("6.html");
+    std::fs::write(&page, "<pre class=\"mermaid\">flowchart LR</pre>").unwrap();
+    std::fs::write(dir.join("6.static.html"), "<old/>").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&page, "<pre class=\"mermaid\">flowchart TD</pre>").unwrap();
+
+    let src = publish::select_with(&page, false, &no_render).unwrap();
+    assert_eq!(src.path, page);
+    assert!(src.warnings[0].contains("use Push now"));
+
+    let render = |p: &Path| -> AppResult<PathBuf> {
+        let s = publish::static_path(p);
+        std::fs::write(&s, "<svg>drawn</svg>").unwrap();
+        Ok(s)
+    };
+    let src = publish::select_with(&page, true, &render).unwrap();
+    assert_eq!(src.text, "<svg>drawn</svg>");
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&page, "<pre class=\"mermaid\">flowchart RL</pre>").unwrap();
+    let failing = |_: &Path| -> AppResult<PathBuf> { Err(AppError::Other("no node".into())) };
+    let src = publish::select_with(&page, true, &failing).unwrap();
+    assert_eq!(src.path, page);
+    assert!(src.warnings[0].contains("no node"));
+}
+
+#[test]
+fn body_reports_what_github_will_block() {
+    let dir = tmp_dir("body");
+    let page = dir.join("b.html");
+    let html = r#"<script type="module">import m from "https://cdn.jsdelivr.net/npm/m.mjs";</script><img src="https://x.test/a.png">"#;
+    std::fs::write(&page, html).unwrap();
+    let src = publish::select_with(&page, false, &no_render).unwrap();
+    let mut offline = |_: &str| None;
+    let (body, warnings) = publish::body_with(&src, &mut offline);
+    assert_eq!(body, html);
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("https://cdn.jsdelivr.net/npm/m.mjs"));
+    assert!(warnings[0].contains("https://x.test/a.png"));
 }
 
 #[test]

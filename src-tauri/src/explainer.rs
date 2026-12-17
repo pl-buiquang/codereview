@@ -467,7 +467,8 @@ pub fn forget_review(conn: &Connection, review_id: i64) {
         id: review_id,
     };
     let html = source.html(&root);
-    for path in [sidecar_path(&html), html] {
+    let static_copy = crate::gh_artifacts::publish::static_path(&html);
+    for path in [sidecar_path(&html), static_copy, html] {
         if let Err(e) = std::fs::remove_file(&path) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 log::warn!(target: "explainer", "removing {}: {e}", path.display());

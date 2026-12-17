@@ -14,6 +14,7 @@ static CLAUDE: OnceLock<Option<String>> = OnceLock::new();
 static OPENCODE: OnceLock<Option<String>> = OnceLock::new();
 static CODEX: OnceLock<Option<String>> = OnceLock::new();
 static TMUX: OnceLock<Option<String>> = OnceLock::new();
+static NODE: OnceLock<Option<String>> = OnceLock::new();
 
 fn resolve(name: &str) -> Option<String> {
     which::which(name)
@@ -31,6 +32,7 @@ pub fn init() {
     let _ = OPENCODE.set(resolve("opencode"));
     let _ = CODEX.set(resolve("codex"));
     let _ = TMUX.set(resolve("tmux"));
+    let _ = NODE.set(resolve("node"));
 }
 
 /// The resolved absolute path to `git`, or `None` if it wasn't found / `init`
@@ -52,6 +54,13 @@ pub fn git_bin() -> String {
 /// The binary to spawn for `gh`: the resolved absolute path, or `"gh"`.
 pub fn gh_bin() -> String {
     gh_path().unwrap_or_else(|| "gh".to_string())
+}
+
+pub fn node_bin() -> String {
+    NODE.get()
+        .cloned()
+        .flatten()
+        .unwrap_or_else(|| "node".to_string())
 }
 
 pub fn curl_path() -> Option<String> {

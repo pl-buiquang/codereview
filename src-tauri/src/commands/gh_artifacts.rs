@@ -81,6 +81,6 @@ pub fn explainer_publish(
     review_id: i64,
     db: State<'_, Db>,
     db_path: State<'_, DbPath>,
-) -> AppResult<()> {
+) -> AppResult<Vec<String>> {
     gh_artifacts::publish_explainer(&db, &crate::explainer::db_stem(&db_path.0), review_id)
 }

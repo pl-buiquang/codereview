@@ -32,7 +32,7 @@ describe("ExplainerPane", () => {
   beforeEach(() => {
     explainerStatus.mockReset();
     explainerRun.mockReset().mockResolvedValue(undefined);
-    explainerPublish.mockReset().mockResolvedValue(undefined);
+    explainerPublish.mockReset().mockResolvedValue([]);
     ghArtifactsSettings.mockReset().mockResolvedValue({ enabled: false });
   });
 

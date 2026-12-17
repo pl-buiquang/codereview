@@ -135,15 +135,30 @@ fn find_ci(hay: &str, needle: &str) -> Option<usize> {
     hay.to_ascii_lowercase().find(needle)
 }
 
-fn is_remote(reference: &str) -> bool {
+fn is_skippable(reference: &str) -> bool {
     let r = reference.trim().to_ascii_lowercase();
     r.is_empty()
         || r.starts_with('#')
-        || r.starts_with('/')
-        || r.contains("://")
         || ["data:", "mailto:", "javascript:", "blob:", "about:", "tel:"]
             .iter()
             .any(|p| r.starts_with(p))
+}
+
+fn is_remote(reference: &str) -> bool {
+    let r = reference.trim().to_ascii_lowercase();
+    is_skippable(&r) || r.starts_with('/') || r.contains("://")
+}
+
+fn remote_url(reference: &str, page: Option<&url::Url>) -> Option<url::Url> {
+    let r = reference.trim();
+    let parsed = if r.starts_with("//") {
+        url::Url::parse(&format!("https:{r}")).ok()
+    } else if r.contains("://") {
+        url::Url::parse(r).ok()
+    } else {
+        page.and_then(|p| p.join(r).ok())
+    }?;
+    matches!(parsed.scheme(), "http" | "https").then_some(parsed)
 }
 
 fn local(reference: &str, dir: &Path, base: &Path) -> Option<PathBuf> {
@@ -162,6 +177,7 @@ fn mime(path: &Path) -> Option<&'static str> {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "avif" => "image/avif",
         "svg" => "image/svg+xml",
         "ico" => "image/x-icon",
         "mp4" => "video/mp4",
@@ -169,43 +185,179 @@ fn mime(path: &Path) -> Option<&'static str> {
         "woff" => "font/woff",
         "woff2" => "font/woff2",
         "ttf" => "font/ttf",
+        "otf" => "font/otf",
         "css" => "text/css",
         "js" | "mjs" => "text/javascript",
         _ => return None,
     })
 }
 
+fn encode(mime: &str, bytes: &[u8]) -> String {
+    format!("data:{mime};base64,{}", STANDARD.encode(bytes))
+}
+
 fn data_uri(path: &Path) -> Option<String> {
     let mime = mime(path)?;
     let bytes = std::fs::read(path).ok()?;
-    Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
+    Some(encode(mime, &bytes))
 }
 
-fn css_urls(css: &str, dir: &Path, base: &Path) -> String {
-    let mut out = String::with_capacity(css.len());
-    let mut pos = 0;
-    while let Some(off) = find_ci(&css[pos..], "url(") {
-        let open = pos + off + 4;
-        let Some(close) = css[open..].find(')').map(|o| open + o) else {
-            break;
-        };
-        let raw = css[open..close].trim();
-        let unquoted = raw.trim_matches(|c| c == '"' || c == '\'');
-        out.push_str(&css[pos..open]);
-        match local(unquoted, dir, base).and_then(|p| data_uri(&p)) {
-            Some(uri) => out.push_str(&uri),
-            None => out.push_str(&css[open..close]),
-        }
-        pos = close;
+pub struct Remote {
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+pub type Fetch<'a> = dyn FnMut(&str) -> Option<Remote> + 'a;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Inlined {
+    pub html: String,
+    pub fetched: usize,
+    pub blocked: Vec<String>,
+}
+
+pub const REMOTE_BUDGET: usize = 25 * 1024 * 1024;
+
+fn asset_mime(remote: &Remote, url: &url::Url) -> Option<String> {
+    let declared = remote
+        .mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if declared.starts_with("image/") || declared.starts_with("font/") || declared.contains("font")
+    {
+        return Some(declared);
     }
-    out.push_str(&css[pos..]);
-    out
+    mime(Path::new(url.path()))
+        .filter(|m| m.starts_with("image/") || m.starts_with("font/"))
+        .map(String::from)
 }
 
-pub fn inline_html(html: &str, base_dir: &Path) -> String {
+struct Ctx<'f, 'a> {
+    base: PathBuf,
+    fetch: &'f mut Fetch<'a>,
+    budget: usize,
+    fetched: usize,
+    blocked: Vec<String>,
+}
+
+impl Ctx<'_, '_> {
+    fn block(&mut self, what: String) {
+        if !self.blocked.contains(&what) {
+            self.blocked.push(what);
+        }
+    }
+
+    fn download(&mut self, url: &url::Url) -> Option<Remote> {
+        if self.budget == 0 {
+            self.block(url.to_string());
+            return None;
+        }
+        match (self.fetch)(url.as_str()) {
+            Some(r) if r.bytes.len() <= self.budget => {
+                self.budget -= r.bytes.len();
+                self.fetched += 1;
+                Some(r)
+            }
+            _ => {
+                self.block(url.to_string());
+                None
+            }
+        }
+    }
+
+    fn asset(&mut self, reference: &str, dir: &Path, page: Option<&url::Url>) -> Option<String> {
+        if is_skippable(reference) {
+            return None;
+        }
+        if let Some(url) = remote_url(reference, page) {
+            let remote = self.download(&url)?;
+            return match asset_mime(&remote, &url) {
+                Some(m) => Some(encode(&m, &remote.bytes)),
+                None => {
+                    self.block(url.to_string());
+                    None
+                }
+            };
+        }
+        if page.is_some() {
+            return None;
+        }
+        let base = self.base.clone();
+        local(reference, dir, &base).and_then(|p| data_uri(&p))
+    }
+
+    fn css_urls(&mut self, css: &str, dir: &Path, page: Option<&url::Url>) -> String {
+        let mut out = String::with_capacity(css.len());
+        let mut pos = 0;
+        while let Some(off) = find_ci(&css[pos..], "url(") {
+            let open = pos + off + 4;
+            let Some(close) = css[open..].find(')').map(|o| open + o) else {
+                break;
+            };
+            let raw = css[open..close].trim();
+            let unquoted = raw.trim_matches(|c| c == '"' || c == '\'');
+            out.push_str(&css[pos..open]);
+            match self.asset(unquoted, dir, page) {
+                Some(uri) => out.push_str(&uri),
+                None => out.push_str(&css[open..close]),
+            }
+            pos = close;
+        }
+        out.push_str(&css[pos..]);
+        out
+    }
+
+    fn stylesheet(&mut self, href: &str) -> Option<String> {
+        if let Some(url) = remote_url(href, None) {
+            let remote = self.download(&url)?;
+            let css = String::from_utf8_lossy(&remote.bytes).into_owned();
+            let base = self.base.clone();
+            return Some(self.css_urls(&css, &base, Some(&url)));
+        }
+        let base = self.base.clone();
+        let path = local(href, &base, &base)?;
+        let css = std::fs::read_to_string(&path).ok()?;
+        let dir = path.parent().unwrap_or(&base).to_path_buf();
+        Some(self.css_urls(&css, &dir, None))
+    }
+
+    fn remote_imports(&mut self, js: &str) {
+        for pat in [
+            "from \"",
+            "from '",
+            "import(\"",
+            "import('",
+            "import \"",
+            "import '",
+        ] {
+            let mut rest = js;
+            while let Some(i) = rest.find(pat) {
+                let after = &rest[i + pat.len()..];
+                let quote = pat.chars().last().unwrap_or('"');
+                let target = after.split(quote).next().unwrap_or("");
+                if remote_url(target, None).is_some() {
+                    self.block(target.to_string());
+                }
+                rest = &after[target.len().min(after.len())..];
+            }
+        }
+    }
+}
+
+pub fn inline_html(html: &str, base_dir: &Path, fetch: &mut Fetch<'_>) -> Inlined {
     let base = base_dir
         .canonicalize()
         .unwrap_or_else(|_| base_dir.to_path_buf());
+    let mut cx = Ctx {
+        base: base.clone(),
+        fetch,
+        budget: REMOTE_BUDGET,
+        fetched: 0,
+        blocked: Vec::new(),
+    };
     let mut out = String::with_capacity(html.len());
     let mut pos = 0;
     while let Some(off) = html[pos..].find('<') {
@@ -234,19 +386,28 @@ pub fn inline_html(html: &str, base_dir: &Path) -> String {
                     .and_then(|c| html[c..].find('>').map(|o| c + o + 1))
                     .unwrap_or(html.len());
                 let body_end = close.unwrap_or(html.len());
+                let body = &html[end..body_end];
                 if tag.name == "style" {
                     out.push_str(tag.text);
-                    out.push_str(&css_urls(&html[end..body_end], &base, &base));
+                    out.push_str(&cx.css_urls(body, &base, None));
                     out.push_str(&html[body_end..close_end]);
-                } else if let Some(js) = tag
-                    .attr("src")
-                    .and_then(|src| local(src, &base, &base))
-                    .and_then(|p| std::fs::read_to_string(p).ok())
-                {
-                    out.push_str(&tag.without("src"));
-                    out.push_str(&js.replace("</script", "<\\/script"));
-                    out.push_str("</script>");
+                } else if let Some(src) = tag.attr("src") {
+                    match local(src, &base, &base).and_then(|p| std::fs::read_to_string(p).ok()) {
+                        Some(js) => {
+                            cx.remote_imports(&js);
+                            out.push_str(&tag.without("src"));
+                            out.push_str(&js.replace("</script", "<\\/script"));
+                            out.push_str("</script>");
+                        }
+                        None => {
+                            if remote_url(src, None).is_some() {
+                                cx.block(src.trim().to_string());
+                            }
+                            out.push_str(&html[start..close_end]);
+                        }
+                    }
                 } else {
+                    cx.remote_imports(body);
                     out.push_str(&html[start..close_end]);
                 }
                 pos = close_end;
@@ -255,38 +416,54 @@ pub fn inline_html(html: &str, base_dir: &Path) -> String {
                 let is_css = tag
                     .attr("rel")
                     .is_some_and(|r| r.to_ascii_lowercase().contains("stylesheet"));
-                let file = tag.attr("href").and_then(|h| local(h, &base, &base));
-                match (is_css, file) {
-                    (true, Some(path)) => match std::fs::read_to_string(&path) {
-                        Ok(css) => {
-                            let dir = path.parent().unwrap_or(&base).to_path_buf();
+                let href = tag.attr("href").unwrap_or("").to_string();
+                if is_css {
+                    match cx.stylesheet(&href) {
+                        Some(css) => {
                             out.push_str("<style>");
-                            out.push_str(
-                                &css_urls(&css, &dir, &base).replace("</style", "<\\/style"),
-                            );
+                            out.push_str(&css.replace("</style", "<\\/style"));
                             out.push_str("</style>");
                         }
-                        Err(_) => out.push_str(tag.text),
-                    },
-                    (false, Some(path)) => out.push_str(
-                        &tag.rewrite(|name, _| (name == "href").then(|| data_uri(&path)).flatten()),
-                    ),
-                    _ => out.push_str(tag.text),
+                        None => out.push_str(tag.text),
+                    }
+                } else {
+                    let uri = cx.asset(&href, &base, None);
+                    out.push_str(
+                        &tag.rewrite(|name, _| (name == "href").then(|| uri.clone()).flatten()),
+                    );
                 }
                 pos = end;
             }
             _ => {
-                out.push_str(&tag.rewrite(|name, value| match name {
-                    "src" | "poster" => local(value, &base, &base).and_then(|p| data_uri(&p)),
-                    "style" => Some(css_urls(value, &base, &base)),
-                    _ => None,
+                let mut replaced: Vec<(String, String)> = Vec::new();
+                for attr in ["src", "poster", "style"] {
+                    if let Some(v) = tag.attr(attr) {
+                        let new = if attr == "style" {
+                            Some(cx.css_urls(v, &base, None))
+                        } else {
+                            cx.asset(v, &base, None)
+                        };
+                        if let Some(n) = new {
+                            replaced.push((attr.to_string(), n));
+                        }
+                    }
+                }
+                out.push_str(&tag.rewrite(|name, _| {
+                    replaced
+                        .iter()
+                        .find(|(a, _)| a == name)
+                        .map(|(_, v)| v.clone())
                 }));
                 pos = end;
             }
         }
     }
     out.push_str(&html[pos..]);
-    out
+    Inlined {
+        html: out,
+        fetched: cx.fetched,
+        blocked: cx.blocked,
+    }
 }
 
 pub fn relative_md_images(md: &str) -> usize {
@@ -342,40 +519,114 @@ mod tests {
         d
     }
 
+    fn offline(_: &str) -> Option<Remote> {
+        None
+    }
+
+    fn run(html: &str, d: &Path) -> Inlined {
+        inline_html(html, d, &mut offline)
+    }
+
     #[test]
     fn local_assets_are_inlined() {
         let d = dir();
         let html = r#"<html><head><link rel="stylesheet" href="css/site.css"><script src="app.js" type="module"></script></head>
 <body><img src="./shot.png" alt="x"><div style="background:url(shot.png)"></div></body></html>"#;
-        let out = inline_html(html, &d);
-        assert!(!out.contains("css/site.css"));
-        assert!(out.contains("<style>body{background:url(data:image/png;base64,"));
-        assert!(out.contains(r#"<script type="module">console.log('<\/script>')</script>"#));
-        assert!(out.contains(r#"<img src="data:image/png;base64,iVBORw==" alt="x">"#));
-        assert!(out.contains("background:url(data:image/png;base64,iVBORw==)"));
+        let out = run(html, &d);
+        assert!(!out.html.contains("css/site.css"));
+        assert!(out
+            .html
+            .contains("<style>body{background:url(data:image/png;base64,"));
+        assert!(out
+            .html
+            .contains(r#"<script type="module">console.log('<\/script>')</script>"#));
+        assert!(out
+            .html
+            .contains(r#"<img src="data:image/png;base64,iVBORw==" alt="x">"#));
+        assert!(out
+            .html
+            .contains("background:url(data:image/png;base64,iVBORw==)"));
+        assert!(out.blocked.is_empty());
     }
 
     #[test]
-    fn remote_and_outside_references_are_kept() {
+    fn remote_images_fonts_and_stylesheets_are_downloaded() {
+        let d = dir();
+        let mut seen = Vec::new();
+        let mut fetch = |u: &str| {
+            seen.push(u.to_string());
+            Some(match u {
+                "https://cdn.example.com/site.css" => Remote {
+                    mime: "text/css".into(),
+                    bytes: b"@font-face{src:url(fonts/a.woff2)}".to_vec(),
+                },
+                "https://cdn.example.com/fonts/a.woff2" => Remote {
+                    mime: "application/octet-stream".into(),
+                    bytes: vec![1, 2],
+                },
+                _ => Remote {
+                    mime: "image/png; charset=binary".into(),
+                    bytes: vec![3],
+                },
+            })
+        };
+        let html = r#"<link rel="stylesheet" href="https://cdn.example.com/site.css"><img src="//img.example.com/a.png">"#;
+        let out = inline_html(html, &d, &mut fetch);
+        assert_eq!(
+            out.html,
+            r#"<style>@font-face{src:url(data:font/woff2;base64,AQI=)}</style><img src="data:image/png;base64,Aw==">"#
+        );
+        assert_eq!(out.fetched, 3);
+        assert!(out.blocked.is_empty());
+        assert_eq!(seen.len(), 3);
+    }
+
+    #[test]
+    fn remote_scripts_and_failed_downloads_are_reported() {
+        let d = dir();
+        let html = r#"<img src="https://example.com/a.png"><script src="//cdn.example.com/x.js"></script><script type="module">import m from "https://cdn.jsdelivr.net/npm/m.mjs";</script>"#;
+        let out = run(html, &d);
+        assert_eq!(out.html, html);
+        assert_eq!(
+            out.blocked,
+            vec![
+                "https://example.com/a.png".to_string(),
+                "//cdn.example.com/x.js".to_string(),
+                "https://cdn.jsdelivr.net/npm/m.mjs".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn non_assets_and_outside_files_are_kept() {
         let d = dir();
         let outside = d
             .parent()
             .unwrap()
             .join(format!("cr-outside-{}.png", std::process::id()));
         std::fs::write(&outside, [1, 2, 3]).unwrap();
+        let mut fetch = |_: &str| {
+            Some(Remote {
+                mime: "text/html".into(),
+                bytes: b"<html>".to_vec(),
+            })
+        };
         let html = format!(
-            r#"<img src="https://example.com/a.png"><img src="../{}"><script src="//cdn.example.com/x.js"></script><a href="x.html">x</a>"#,
+            r#"<img src="../{}"><a href="https://example.com/x.html">x</a><img src="https://example.com/page">"#,
             outside.file_name().unwrap().to_string_lossy()
         );
-        let out = inline_html(&html, &d);
-        assert_eq!(out, html);
+        let out = inline_html(&html, &d, &mut fetch);
+        assert_eq!(out.html, html);
+        assert_eq!(out.blocked, vec!["https://example.com/page".to_string()]);
     }
 
     #[test]
     fn inline_scripts_and_comments_pass_through() {
         let d = dir();
         let html = "<!-- <img src=\"shot.png\"> --><script type=\"module\">const a = '<img src=\"shot.png\">';</script>";
-        assert_eq!(inline_html(html, &d), html);
+        let out = run(html, &d);
+        assert_eq!(out.html, html);
+        assert!(out.blocked.is_empty());
     }
 
     #[test]

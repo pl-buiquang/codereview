@@ -1,4 +1,5 @@
 pub mod inline;
+pub mod publish;
 pub mod settings;
 
 use std::collections::HashSet;
@@ -430,30 +431,7 @@ pub fn refresh_pr(
     read_pr(&db.0.lock().unwrap(), owner, name, number)
 }
 
-pub fn kind_for(path: &Path) -> Option<&'static str> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "md" | "markdown" => Some("generic"),
-        "html" | "htm" => Some("embedded_html"),
-        _ => None,
-    }
-}
-
-pub fn prepare(path: &Path) -> AppResult<(&'static str, String, Option<String>)> {
-    let kind = kind_for(path).ok_or_else(|| {
-        AppError::Other("only .md and .html files can be published as PR artifacts".into())
-    })?;
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| AppError::Other(format!("can't read {}: {e}", path.display())))?;
-    if kind == "embedded_html" {
-        let dir = path.parent().unwrap_or(Path::new("."));
-        return Ok((kind, inline::inline_html(&text, dir), None));
-    }
-    let n = inline::relative_md_images(&text);
-    let warning = (n > 0).then(|| {
-        format!("{n} relative image reference(s) won't resolve on GitHub; use an HTML file to embed them")
-    });
-    Ok((kind, text, warning))
-}
+pub use publish::kind_for;
 
 pub fn content_hash(kind: &str, body: &str) -> String {
     let mut h = sha1_smol::Sha1::new();
@@ -556,9 +534,8 @@ pub fn push_flagged(db: &Db, only: Option<i64>, force: bool) -> AppResult<Vec<St
         if job.unavailable && !force {
             continue;
         }
-        let prepared = prepare(&job.path);
-        let (kind, body, warning) = match prepared {
-            Ok(p) => p,
+        let source = match publish::select(&job.path, force || only.is_some()) {
+            Ok(s) => s,
             Err(e) => {
                 record_push(
                     &db.0.lock().unwrap(),
@@ -569,16 +546,18 @@ pub fn push_flagged(db: &Db, only: Option<i64>, force: bool) -> AppResult<Vec<St
                 continue;
             }
         };
-        let hash = content_hash(kind, &body);
+        let hash = content_hash(source.kind, &source.text);
         if !force && job.prev_hash.as_deref() == Some(hash.as_str()) {
             continue;
         }
+        let (body, warnings) = publish::body(&source);
+        let warning = (!warnings.is_empty()).then(|| warnings.join("; "));
         let res = put(
             &job.owner,
             &job.name,
             job.number,
             &job.art_name,
-            kind,
+            source.kind,
             job.head.as_deref(),
             &body,
         );
@@ -691,7 +670,7 @@ pub fn check_publishable(
     Ok(())
 }
 
-pub fn publish_explainer(db: &Db, db_stem: &str, review_id: i64) -> AppResult<()> {
+pub fn publish_explainer(db: &Db, db_stem: &str, review_id: i64) -> AppResult<Vec<String>> {
     let (owner, name, number, html, head) = {
         let conn = db.0.lock().unwrap();
         settings::ensure_enabled(&conn)?;
@@ -724,19 +703,19 @@ pub fn publish_explainer(db: &Db, db_stem: &str, review_id: i64) -> AppResult<()
         check_publishable(generated.as_deref(), live.as_deref(), state.as_deref())?;
         (owner, name, number, html, generated.or(live))
     };
-    let text = std::fs::read_to_string(&html)?;
-    let body = inline::inline_html(&text, html.parent().unwrap_or(Path::new(".")));
+    let source = publish::select(&html, true)?;
+    let (body, warnings) = publish::body(&source);
     put(
         &owner,
         &name,
         number,
         EXPLAINER_NAME,
-        "embedded_html",
+        source.kind,
         head.as_deref(),
         &body,
     )?;
     refresh_pr(db, &owner, &name, number, true)?;
-    Ok(())
+    Ok(warnings)
 }
 
 pub fn chat_section(conn: &Connection, owner: &str, name: &str, number: i64) -> String {
