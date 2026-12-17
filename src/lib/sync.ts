@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "./api";
+import { track } from "./activity";
 import { queryClient } from "./queryClient";
 import { useSettingsStore } from "./settings";
 import { toast } from "./toast";
@@ -192,6 +193,7 @@ export function useSyncBridge() {
       const visible = document.visibilityState === "visible";
       const focused = document.hasFocus();
       log.debug("window", `visible=${visible} focused=${focused}`);
+      track("focus", { visible, focused });
       return api.syncWindowState(visible, focused).catch(() => {});
     };
     report();

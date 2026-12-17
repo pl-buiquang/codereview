@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { isEditableTarget } from "../../lib/keyboard";
 import { currentShortcutBindings, type DiffViewType } from "../../lib/settings";
 import { actionFor } from "../../lib/shortcuts";
+import { trackShortcut } from "../../lib/activity";
 import type { BlameRepo } from "../../lib/blame";
 import type { ChangedFile, WipKind } from "../../lib/types";
 import { BlameButton } from "../BlameButton";
@@ -125,6 +126,7 @@ export function DiffPreview({
         actionFor(e, "review", currentShortcutBindings()) === "toggleBlame"
       ) {
         e.preventDefault();
+        trackShortcut("toggleBlame");
         toggleBlame();
         return;
       }

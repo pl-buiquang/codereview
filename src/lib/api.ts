@@ -1,6 +1,7 @@
 import { invoke } from "./tracedInvoke";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { LogLevel } from "./log";
+import type { ActivityStatus } from "./activity";
 import type { CommentTag } from "./commentTag";
 import type {
   BlameResult,
@@ -245,6 +246,8 @@ export const api = {
   // Logs
   logPath: () => invoke<string>("log_path"),
   setLogLevel: (level: LogLevel) => invoke<void>("set_log_level", { level }),
+  activitySetEnabled: (enabled: boolean) => invoke<void>("activity_set_enabled", { enabled }),
+  activityStatus: () => invoke<ActivityStatus>("activity_status"),
   setAiEnabled: (enabled: boolean) => invoke<void>("set_ai_enabled", { enabled }),
   readAppLog: (maxLines: number) => invoke<string>("read_app_log", { maxLines }),
 

@@ -90,6 +90,7 @@ import { ReviewSummaryRow } from "./ReviewSummaryRow";
 import { ReviewSwitcher } from "./ReviewSwitcher";
 import { StackNav } from "./StackNav";
 import { actionFor } from "../lib/shortcuts";
+import { trackShortcut } from "../lib/activity";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
 import { ArtifactsBadge, AutoMergeBadge, CiBadge, MergeableBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
 import { ArtifactPane } from "./ArtifactPane";
@@ -923,6 +924,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
       if (action === "find") {
         if (filePanePath || altPane) return; // the file pane searches its own file
         e.preventDefault();
+        trackShortcut(action);
         setSearchOpen(true);
         searchInputRef.current?.select();
         return;
@@ -948,6 +950,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
         return;
       }
       const jl = jumpListRef.current;
+      if (action != null) trackShortcut(action);
       switch (action) {
         case "nextFile":
         case "prevFile": {

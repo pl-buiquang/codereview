@@ -29,6 +29,7 @@ import type { ReviewDetail } from "../lib/types";
 import type { BlameRepo } from "../lib/blame";
 import { currentShortcutBindings } from "../lib/settings";
 import { actionFor } from "../lib/shortcuts";
+import { trackShortcut } from "../lib/activity";
 import { isEditableTarget } from "../lib/keyboard";
 import { BlameButton } from "./BlameButton";
 import { useBlameGutter, type OpenCommitFile } from "./BlameGutter";
@@ -122,6 +123,7 @@ export function FileViewPane({
         actionFor(e, "review", currentShortcutBindings()) === "toggleBlame"
       ) {
         e.preventDefault();
+        trackShortcut("toggleBlame");
         onToggleBlame();
         return;
       }

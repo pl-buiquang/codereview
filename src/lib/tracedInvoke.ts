@@ -1,8 +1,16 @@
 import { invoke as rawInvoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { activityArgs, activityEnabled, track } from "./activity";
 import { brief, log, logEnabled } from "./log";
 
 /** Commands that must not trace themselves: the Settings log viewer polls them. */
-const UNTRACED = new Set(["read_app_log", "log_path", "frontend_log", "get_log_level"]);
+const UNTRACED = new Set([
+  "read_app_log",
+  "log_path",
+  "frontend_log",
+  "get_log_level",
+  "activity_record",
+  "activity_status",
+]);
 
 /**
  * User-initiated actions that change state (local DB, git, GitHub, agents): logged at info.
@@ -132,8 +140,10 @@ export const MAJOR_ACTIONS = new Set([
  *  info (command and args), the outcome and duration of every call at debug, failures at warn. */
 export async function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   const call = () => (options ? rawInvoke<T>(cmd, args, options) : args === undefined ? rawInvoke<T>(cmd) : rawInvoke<T>(cmd, args));
-  if (UNTRACED.has(cmd) || !logEnabled("warn")) return call();
+  if (UNTRACED.has(cmd)) return call();
   const major = MAJOR_ACTIONS.has(cmd);
+  const tracked = major && activityEnabled();
+  if (!tracked && !logEnabled("warn")) return call();
   const traceCall = logEnabled(major ? "info" : "debug");
   const traceResult = logEnabled("debug");
   const started = performance.now();
@@ -144,10 +154,14 @@ export async function invoke<T>(cmd: string, args?: InvokeArgs, options?: Invoke
   }
   try {
     const result = await call();
-    if (traceResult) log.debug("invoke", `← ${cmd} ok in ${Math.round(performance.now() - started)}ms`);
+    const ms = Math.round(performance.now() - started);
+    if (traceResult) log.debug("invoke", `← ${cmd} ok in ${ms}ms`);
+    if (tracked) track("action", { cmd, ok: true, ms, args: activityArgs(args) });
     return result;
   } catch (e) {
-    log.warn("invoke", `← ${cmd} FAILED in ${Math.round(performance.now() - started)}ms: ${brief(e)}`);
+    const ms = Math.round(performance.now() - started);
+    log.warn("invoke", `← ${cmd} FAILED in ${ms}ms: ${brief(e)}`);
+    if (tracked) track("action", { cmd, ok: false, ms, error: brief(e, 200), args: activityArgs(args) });
     throw e;
   }
 }

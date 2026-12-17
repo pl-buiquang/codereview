@@ -7,6 +7,7 @@ import { categorize, compileCategoryRules } from "../lib/fileCategory";
 import { isEditableTarget } from "../lib/keyboard";
 import { currentShortcutBindings, useSettingsStore } from "../lib/settings";
 import { actionFor } from "../lib/shortcuts";
+import { trackShortcut } from "../lib/activity";
 import type { InboxItem } from "../lib/types";
 import { DiffViewer } from "./DiffViewer";
 import { FileJumpPicker } from "./FileJumpPicker";
@@ -151,6 +152,7 @@ export function QuickDiffPane({
       )
         return;
       e.preventDefault();
+      trackShortcut("togglePrDetails");
       setDetailsOpen((o) => !o);
     };
     window.addEventListener("keydown", onKey);

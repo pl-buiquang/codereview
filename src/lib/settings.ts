@@ -139,6 +139,7 @@ type PersistedSettings = Pick<
   | "discoveryIntervalMin"
   | "autoFetchMinutes"
   | "logLevel"
+  | "activityTracking"
   | "boardStatusBorderSide"
   | "boardCommentAuthors"
   | "aiEnabled"
@@ -188,6 +189,7 @@ const DEFAULTS: PersistedSettings = {
   discoveryIntervalMin: 5,
   autoFetchMinutes: 0,
   logLevel: DEFAULT_LOG_LEVEL,
+  activityTracking: false,
   boardStatusBorderSide: "top",
   boardCommentAuthors: "unresolved",
   aiEnabled: false,
@@ -249,6 +251,7 @@ interface SettingsState {
   discoveryIntervalMin: number;
   /** Verbosity of the app log file; applied to the backend by `useApplySettings`. */
   logLevel: LogLevel;
+  activityTracking: boolean;
   /** Fetch a repo when its view opens or regains focus and the last fetch is
    *  older than this many minutes; 0 = never fetch in the background. */
   autoFetchMinutes: number;
@@ -319,6 +322,7 @@ interface SettingsState {
   setRepoBasePaths: (s: string) => void;
   setAutoSync: (mode: AutoSync) => void;
   setLogLevel: (level: LogLevel) => void;
+  setActivityTracking: (b: boolean) => void;
   setDiscoveryIntervalMin: (minutes: number) => void;
   setAutoFetchMinutes: (minutes: number) => void;
   setBoardStatusBorderSide: (side: BoardBorderSide) => void;
@@ -429,6 +433,7 @@ export const useSettingsStore = create<SettingsState>()(
       setRepoBasePaths: (repoBasePaths) => set({ repoBasePaths }),
       setAutoSync: (autoSync) => set({ autoSync }),
       setLogLevel: (logLevel) => set({ logLevel }),
+      setActivityTracking: (activityTracking) => set({ activityTracking }),
       setDiscoveryIntervalMin: (discoveryIntervalMin) => set({ discoveryIntervalMin }),
       setAutoFetchMinutes: (autoFetchMinutes) => set({ autoFetchMinutes }),
       setBoardStatusBorderSide: (boardStatusBorderSide) => set({ boardStatusBorderSide }),

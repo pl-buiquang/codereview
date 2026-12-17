@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { currentShortcutBindings, parseRepoBasePaths, useSettingsStore } from "../lib/settings";
 import { isEditableTarget } from "../lib/keyboard";
 import { actionFor } from "../lib/shortcuts";
+import { trackShortcut } from "../lib/activity";
 import { toast } from "../lib/toast";
 import { reviewTabId, useUIStore } from "../store";
 import type { StackNeighbor } from "../lib/types";
@@ -55,6 +56,7 @@ export function StackNav({
       const target = action === "stackPrev" ? prev : action === "stackNext" ? next : undefined;
       if (target == null) return;
       e.preventDefault();
+      trackShortcut(action as string);
       mutate(target);
     };
     window.addEventListener("keydown", onKey);

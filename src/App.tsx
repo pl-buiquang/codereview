@@ -17,6 +17,7 @@ import { api } from "./lib/api";
 import { toast } from "./lib/toast";
 import { isCloseTabShortcut, isEditableTarget } from "./lib/keyboard";
 import { actionFor, comboFromEvent, isModified } from "./lib/shortcuts";
+import { trackShortcut } from "./lib/activity";
 import { currentShortcutBindings } from "./lib/settings";
 import { goBack, goForward, startNavHistory } from "./lib/navHistory";
 import { toggleCommandPalette } from "./lib/commandPalette";
@@ -223,6 +224,7 @@ function App() {
       if (combo && !isModified(combo) && isEditableTarget(e.target)) return;
       if ((action === "navBack" || action === "navForward") && isEditableTarget(e.target)) return;
       e.preventDefault();
+      trackShortcut(action);
       runGlobalAction(action);
     };
     // Mouse side buttons: 3 = back, 4 = forward.

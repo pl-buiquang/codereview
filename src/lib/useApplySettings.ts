@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { api } from "./api";
+import { activityView, flushActivity, setActivityEnabled, track } from "./activity";
+import { useUIStore } from "../store";
 import { setClientLogLevel } from "./log";
 import { effectiveTheme, useSettingsStore } from "./settings";
 import { customThemeStyle, type CustomTheme } from "./customTheme";
@@ -72,6 +74,7 @@ export function useApplySettings() {
   const diffMarkers = useSettingsStore((s) => s.diffMarkers);
   const logLevel = useSettingsStore((s) => s.logLevel);
   const aiEnabled = useSettingsStore((s) => s.aiEnabled);
+  const activityTracking = useSettingsStore((s) => s.activityTracking);
 
   useEffect(() => {
     const apply = () => applyTheme(direction, customTheme, effectiveTheme(mode));
@@ -97,6 +100,35 @@ export function useApplySettings() {
     setClientLogLevel(logLevel);
     if ("__TAURI_INTERNALS__" in window) api.setLogLevel(logLevel).catch(() => {});
   }, [logLevel]);
+
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    if (!activityTracking) {
+      setActivityEnabled(false);
+      api.activitySetEnabled(false).catch(() => {});
+      return;
+    }
+    let last = "";
+    const report = () => {
+      const view = activityView(useUIStore.getState());
+      const key = JSON.stringify(view);
+      if (key === last) return;
+      last = key;
+      track("view", view);
+    };
+    api
+      .activitySetEnabled(true)
+      .then(() => {
+        setActivityEnabled(true);
+        report();
+      })
+      .catch(() => {});
+    const unsubscribe = useUIStore.subscribe(report);
+    return () => {
+      unsubscribe();
+      flushActivity();
+    };
+  }, [activityTracking]);
 
   // The backend refuses to start AI work while the switch is off; keep it in step.
   useEffect(() => {

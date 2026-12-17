@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod ai;
 pub mod ai_gate;
 pub mod ai_usage;
@@ -113,6 +114,30 @@ fn set_log_level(level: String, dir: tauri::State<logging::LogDir>) -> Result<()
     Ok(())
 }
 
+#[tauri::command]
+fn activity_record(events: Vec<serde_json::Value>, log: tauri::State<activity::ActivityLog>) {
+    log.record_all(events);
+}
+
+#[tauri::command]
+fn activity_set_enabled(
+    enabled: bool,
+    log: tauri::State<activity::ActivityLog>,
+) -> Result<(), String> {
+    if log.set_enabled(enabled).map_err(|e| e.to_string())? && enabled {
+        log.record(
+            "app_start",
+            serde_json::json!({ "version": env!("CODEREVIEW_VERSION") }),
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn activity_status(log: tauri::State<activity::ActivityLog>) -> activity::ActivityStatus {
+    log.status()
+}
+
 /// A log line from the frontend (already filtered by its level).
 #[tauri::command]
 fn frontend_log(level: String, target: String, message: String) {
@@ -122,7 +147,14 @@ fn frontend_log(level: String, target: String, message: String) {
 /// Commands that must not trace themselves: the Settings log viewer polls
 /// `read_app_log` every few seconds and every UI log line goes through
 /// `frontend_log`, so tracing them would feed the log with its own reads.
-const UNTRACED_COMMANDS: &[&str] = &["read_app_log", "log_path", "frontend_log", "get_log_level"];
+const UNTRACED_COMMANDS: &[&str] = &[
+    "read_app_log",
+    "log_path",
+    "frontend_log",
+    "get_log_level",
+    "activity_record",
+    "activity_status",
+];
 
 /// Wrap the invoke handler so every command call is logged at debug level.
 fn traced<R: tauri::Runtime>(
@@ -287,6 +319,12 @@ pub fn run() {
                 "startup: login env {login_env_ms}ms, setup done {}ms since launch",
                 t0.elapsed().as_millis(),
             );
+            let activity_log = activity::ActivityLog::new(&log_dir);
+            activity_log.record(
+                "app_start",
+                serde_json::json!({ "version": env!("CODEREVIEW_VERSION") }),
+            );
+            app.manage(activity_log);
             app.manage(logging::LogDir(log_dir));
 
             // Handle deep links delivered while the app is already running
@@ -311,6 +349,9 @@ pub fn run() {
             get_log_level,
             set_log_level,
             frontend_log,
+            activity_record,
+            activity_set_enabled,
+            activity_status,
             commands::repo::add_repository,
             commands::repo::list_repositories,
             commands::repo::remove_repository,
@@ -604,6 +645,9 @@ pub fn run() {
                 }
                 // Routine runs lead their own process groups, so they'd outlive us unless killed here.
                 tauri::RunEvent::Exit => {
+                    if let Some(activity) = app.try_state::<activity::ActivityLog>() {
+                        activity.record("app_exit", serde_json::json!({}));
+                    }
                     if let Some(rt) = remote::runtime::global() {
                         rt.shutdown();
                     }
