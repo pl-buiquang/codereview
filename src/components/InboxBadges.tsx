@@ -254,3 +254,33 @@ export function CommentsBadge({ count, onClick }: { count: number | null; onClic
     </button>
   );
 }
+
+export function ArtifactsBadge({ count, onClick }: { count: number | null | undefined; onClick?: () => void }) {
+  if (!count) return null;
+  const title = `${count} GitHub PR artifact${count === 1 ? "" : "s"}`;
+  const content = (
+    <>
+      <Icon name="file" size={11} /> {count}
+    </>
+  );
+  if (!onClick) {
+    return (
+      <span className="chip" title={title}>
+        {content}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="chip-button"
+      title={`${title}: open`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <span className="chip">{content}</span>
+    </button>
+  );
+}

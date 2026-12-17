@@ -602,6 +602,7 @@ export interface InboxItem {
   forgotten_at: string | null;
   first_seen_at: string;
   last_refreshed: string;
+  artifact_count?: number;
   reasons: ItemReason[];
 }
 
@@ -887,6 +888,26 @@ export interface BoardMeta {
   created_at: string;
   /** Harness of an `ai_session` row; `claude_session` rows are Claude's. */
   harness?: string | null;
+  gh_artifact_name?: string | null;
+  gh_artifact_hash?: string | null;
+  gh_artifact_pushed_at?: string | null;
+  gh_artifact_error?: string | null;
+}
+
+export interface PrArtifact {
+  number: number;
+  name: string;
+  type: string;
+  body: string;
+  commit_oid: string | null;
+  author: string | null;
+  updated_by: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface GhArtifactsSettings {
+  enabled: boolean;
 }
 
 /** One board card (an issue or PR). Mirrors the backend `board_card` row. */
@@ -924,6 +945,7 @@ export interface BoardCard {
   viewer_can_update_branch: boolean;
   auto_merge: string | null; // SQUASH | MERGE | REBASE when auto-merge is enabled
   reviewers: CardReviewer[];
+  artifact_count?: number;
   // Computed/enriched by board_list, flattened alongside the row above.
   lane: BoardLane | null;
   meta: BoardMeta[];

@@ -171,6 +171,9 @@ pub fn run(db: &Db, req: &SyncRequest, notify: &dyn Fn(MirrorUpdated)) -> AppRes
     if scope.inbox() {
         sync_discussions(db, req.mode, &visible)?;
     }
+    if scope.board() {
+        changed.extend(sync_artifacts(db, req.mode == Mode::Full, &visible));
+    }
 
     {
         let conn = db.0.lock().unwrap();
@@ -595,6 +598,20 @@ fn sync_threads(db: &Db, scope: Scope, mode: Mode, visible: &HashSet<&str>) -> A
     drop(claim);
     flight.wait("threads", &others);
     Ok(n)
+}
+
+fn sync_artifacts(db: &Db, force_all: bool, visible: &HashSet<&str>) -> Vec<String> {
+    let mut ids = crate::gh_artifacts::sync_facet(db, force_all, visible).unwrap_or_else(|e| {
+        crate::logging::warn(&format!("[sync] artifacts facet: {e}"));
+        Vec::new()
+    });
+    match crate::gh_artifacts::push_flagged(db, None, false)
+        .and_then(|pushed| crate::gh_artifacts::refetch(db, &pushed))
+    {
+        Ok(refetched) => ids.extend(refetched),
+        Err(e) => crate::logging::warn(&format!("[sync] artifacts push: {e}")),
+    }
+    ids
 }
 
 // ---------------------------------------------------------------------------

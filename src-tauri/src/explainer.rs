@@ -380,6 +380,7 @@ pub fn chat_context(conn: &Connection, db_stem: &str, review_id: i64) -> (String
         }
     }
     let mut lookup = String::new();
+    let mut artifacts = String::new();
     if let Source::Pr {
         owner,
         name,
@@ -410,6 +411,7 @@ pub fn chat_context(conn: &Connection, db_stem: &str, review_id: i64) -> (String
              and the `inherited_meta` of its linked issue (`file` items tagged `pr-explainer`, `explainer` or `plan`). \
              Run it again when the user says one was added since this chat started.\n"
         );
+        artifacts = crate::gh_artifacts::chat_section(conn, owner, name, *number);
     }
     if lines.is_empty() {
         lines.push("- None yet for this review.".into());
@@ -418,7 +420,7 @@ pub fn chat_context(conn: &Connection, db_stem: &str, review_id: i64) -> (String
         "\n## Explainers and plans\n\
          Visual explainers (HTML pages drawn for a human reviewer) and implementation plans of this review. \
          When the user asks about one, Read it first: in an explainer, read the text and the mermaid diagram \
-         sources, skip the CSS and scripts.\n{}\n{lookup}",
+         sources, skip the CSS and scripts.\n{}\n{lookup}{artifacts}",
         lines.join("\n")
     );
     let mut dirs: Vec<PathBuf> = Vec::new();

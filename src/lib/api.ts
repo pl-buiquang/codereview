@@ -22,6 +22,8 @@ import type {
   UsageRange,
   BoardMeta,
   BoardMetaKind,
+  GhArtifactsSettings,
+  PrArtifact,
   Branch,
   SessionsSnapshot,
   ChatMessage,
@@ -170,6 +172,7 @@ export const api = {
   imageDiffStatus: (reviewId: number) => invoke<ImageDiffStatus>("image_diff_status", { reviewId }),
   explainerStatus: (reviewId: number) => invoke<ExplainerStatus>("explainer_status", { reviewId }),
   explainerRun: (reviewId: number, model?: string) => invoke<void>("explainer_run", { reviewId, model: model || null }),
+  explainerPublish: (reviewId: number) => invoke<void>("explainer_publish", { reviewId }),
   imageDiffManifest: (reviewId: number) => invoke<ImageDiffManifest | null>("image_diff_manifest", { reviewId }),
   imageDiffGenerate: (reviewId: number) => invoke<void>("image_diff_generate", { reviewId }),
   imageDiffCancel: (reviewId: number) => invoke<void>("image_diff_cancel", { reviewId }),
@@ -527,6 +530,17 @@ export const api = {
     }),
   boardMetaDelete: (id: number) => invoke<void>("board_meta_delete", { id }),
   boardMetaTags: () => invoke<string[]>("board_meta_tags"),
+  boardMetaSetArtifactSync: (id: number, enabled: boolean) =>
+    invoke<BoardMeta>("board_meta_set_artifact_sync", { id, enabled }),
+  boardMetaPushArtifact: (id: number) => invoke<BoardMeta>("board_meta_push_artifact", { id }),
+
+  ghArtifactsSettings: () => invoke<GhArtifactsSettings>("gh_artifacts_settings_get"),
+  ghArtifactsSetSettings: (settings: GhArtifactsSettings) =>
+    invoke<GhArtifactsSettings>("gh_artifacts_settings_set", { settings }),
+  prArtifactsList: (owner: string, name: string, number: number) =>
+    invoke<PrArtifact[]>("pr_artifacts_list", { owner, name, number }),
+  prArtifactsRefresh: (owner: string, name: string, number: number, force = false) =>
+    invoke<PrArtifact[]>("pr_artifacts_refresh", { owner, name, number, force }),
   boardCardForPr: (owner: string, name: string, number: number) =>
     invoke<BoardCard | null>("board_card_for_pr", { owner, name, number }),
 

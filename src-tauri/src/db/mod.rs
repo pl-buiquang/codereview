@@ -75,6 +75,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0056_inbox_reason_misses.sql"),
     include_str!("migrations/0057_shadow_eval.sql"),
     include_str!("migrations/0058_repository_tag.sql"),
+    include_str!("migrations/0059_pr_artifacts.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

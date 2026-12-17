@@ -91,7 +91,9 @@ import { ReviewSwitcher } from "./ReviewSwitcher";
 import { StackNav } from "./StackNav";
 import { actionFor } from "../lib/shortcuts";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
-import { AutoMergeBadge, CiBadge, MergeableBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
+import { ArtifactsBadge, AutoMergeBadge, CiBadge, MergeableBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
+import { ArtifactPane } from "./ArtifactPane";
+import { usePrArtifacts } from "../lib/artifacts";
 import { Icon } from "./icons";
 import { AgentSessionItems, KebabMenu } from "./KebabMenu";
 import { githubPrUrl } from "../lib/githubUrl";
@@ -1630,6 +1632,9 @@ function ReviewHeader({
     useImageDiffUi.getState().clear();
   }, [imageDiffRequest, review.id]);
   const [explainerOpen, setExplainerOpen] = useState(false);
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const prArtifacts = usePrArtifacts(owner ?? "", name ?? "", prNumber ?? 0, isActiveTab);
+  const artifactList = owner && name && prNumber != null ? prArtifacts.artifacts : [];
   const explainerStatus = useExplainerStatus(review.id);
   const explainerBlocked = aiOff ?? (claudeAvailable ? null : "Claude CLI not found");
   const explainerMenu = explainerAction(explainerStatus.data, explainerBlocked);
@@ -2004,6 +2009,7 @@ function ReviewHeader({
               method={prMetaQuery.data?.autoMerge?.mergeMethod ?? (prMetaQuery.data?.autoMerge ? "MERGE" : null)}
               enabledBy={prMetaQuery.data?.autoMerge?.enabledBy?.login}
             />
+            <ArtifactsBadge count={artifactList.length} onClick={() => setArtifactsOpen(true)} />
           </span>
         )}
         {isPr && (
@@ -2466,6 +2472,14 @@ function ReviewHeader({
       )}
       {explainerOpen && (
         <ExplainerPane reviewId={review.id} blocked={explainerBlocked} onClose={() => setExplainerOpen(false)} />
+      )}
+      {artifactsOpen && artifactList.length > 0 && (
+        <ArtifactPane
+          artifacts={artifactList}
+          prUrl={prMetaQuery.data?.url ?? null}
+          head={prMetaQuery.data?.headRefOid ?? review.head_sha ?? null}
+          onClose={() => setArtifactsOpen(false)}
+        />
       )}
       {showRoutines && (
         <RoutineLaunchModal kind="review" id={String(review.id)} title={target.title} onClose={() => setShowRoutines(false)} />

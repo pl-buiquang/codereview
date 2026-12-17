@@ -234,6 +234,7 @@ mod tests {
             viewer_can_update_branch: false,
             auto_merge: None,
             reviewers: vec![],
+            artifact_count: 0,
         }
     }
 

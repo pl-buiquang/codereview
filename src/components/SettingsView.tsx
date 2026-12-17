@@ -28,6 +28,7 @@ import { api, pickJsonFile, pickSavePath } from "../lib/api";
 import { toast } from "../lib/toast";
 import { confirmDialog } from "../lib/confirm";
 import { invalidateMirrorQueries } from "../lib/sync";
+import { ARTIFACTS_SETTINGS_KEY } from "../lib/artifacts";
 import type { AutoSync, ToolEnv } from "../lib/types";
 import { Icon, type IconName } from "./icons";
 import { AiSection } from "./SettingsAiSection";
@@ -209,6 +210,33 @@ function AppVersionRow() {
     <p className="settings-version muted">
       CodeReview {versionQuery.data ?? "…"}
     </p>
+  );
+}
+
+function GhArtifactsToggle() {
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ARTIFACTS_SETTINGS_KEY, queryFn: api.ghArtifactsSettings });
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => api.ghArtifactsSetSettings({ enabled }),
+    onSuccess: (s) => {
+      queryClient.setQueryData(ARTIFACTS_SETTINGS_KEY, s);
+      invalidateMirrorQueries();
+    },
+    onError: (e) => toast.error(String(e)),
+  });
+  return (
+    <label
+      className="settings-row"
+      title="Fetch the Artifacts of open PRs on the Board or under review, and let flagged .md/.html files and PR explainers be published to them. GitHub preview: turn on Pull Request Artifacts in your GitHub Feature preview first."
+    >
+      <span>GitHub PR artifacts (preview)</span>
+      <input
+        type="checkbox"
+        checked={settings.data?.enabled ?? false}
+        disabled={settings.isPending || save.isPending}
+        onChange={(e) => save.mutate(e.target.checked)}
+      />
+    </label>
   );
 }
 
@@ -548,6 +576,7 @@ function GeneralSection() {
             ))}
           </select>
         </label>
+        <GhArtifactsToggle />
         <div className="settings-row" title="Wipe the local copy of GitHub data and rebuild it. Your own state is kept.">
           <span>GitHub mirror</span>
           <span className="settings-control">

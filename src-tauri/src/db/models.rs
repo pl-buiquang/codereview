@@ -323,6 +323,8 @@ pub struct ItemRow {
     pub forgotten_at: Option<String>,
     pub first_seen_at: String,
     pub last_refreshed: String,
+    #[serde(default)]
+    pub artifact_count: i64,
 }
 
 impl ItemRow {
@@ -356,6 +358,7 @@ impl ItemRow {
             forgotten_at: row.get("forgotten_at")?,
             first_seen_at: row.get("first_seen_at")?,
             last_refreshed: row.get("last_refreshed")?,
+            artifact_count: row.get("artifact_count")?,
         })
     }
 }
@@ -411,6 +414,7 @@ pub struct BoardCardRow {
     pub viewer_can_update_branch: bool,
     pub auto_merge: Option<String>,
     pub reviewers: Vec<CardReviewer>,
+    pub artifact_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -480,6 +484,7 @@ impl BoardCardRow {
             stack_position: row.get("stack_position")?,
             viewer_can_update_branch: row.get::<_, i64>("viewer_can_update_branch")? != 0,
             auto_merge: row.get("auto_merge")?,
+            artifact_count: row.get("artifact_count")?,
             reviewers: card_reviewers(
                 row.get("latest_reviews_json")?,
                 row.get::<_, Option<String>>("author_login")?.as_deref(),
@@ -517,6 +522,10 @@ pub struct BoardMetaRow {
     pub created_at: String,
     /// Harness of an `ai_session` row.
     pub harness: Option<String>,
+    pub gh_artifact_name: Option<String>,
+    pub gh_artifact_hash: Option<String>,
+    pub gh_artifact_pushed_at: Option<String>,
+    pub gh_artifact_error: Option<String>,
 }
 
 impl BoardMetaRow {
@@ -545,6 +554,10 @@ impl BoardMetaRow {
             cwd: row.get("cwd")?,
             created_at: row.get("created_at")?,
             harness: row.get("harness")?,
+            gh_artifact_name: row.get("gh_artifact_name")?,
+            gh_artifact_hash: row.get("gh_artifact_hash")?,
+            gh_artifact_pushed_at: row.get("gh_artifact_pushed_at")?,
+            gh_artifact_error: row.get("gh_artifact_error")?,
         })
     }
 }

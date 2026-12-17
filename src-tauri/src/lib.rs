@@ -19,6 +19,7 @@ pub mod error;
 pub mod explainer;
 pub mod export;
 pub mod gh;
+pub mod gh_artifacts;
 pub mod git;
 pub mod graph;
 pub mod image_diff;
@@ -369,6 +370,13 @@ pub fn run() {
             commands::image_diff::image_diff_status,
             explainer::explainer_status,
             explainer::explainer_run,
+            commands::gh_artifacts::gh_artifacts_settings_get,
+            commands::gh_artifacts::gh_artifacts_settings_set,
+            commands::gh_artifacts::pr_artifacts_list,
+            commands::gh_artifacts::pr_artifacts_refresh,
+            commands::gh_artifacts::board_meta_set_artifact_sync,
+            commands::gh_artifacts::board_meta_push_artifact,
+            commands::gh_artifacts::explainer_publish,
             commands::image_diff::image_diff_manifest,
             commands::image_diff::image_diff_generate,
             commands::image_diff::image_diff_cancel,

@@ -81,7 +81,8 @@ const ITEM_VIEW: &str = concat!(
     lapse_misses!(),
     ")
              THEN 1 ELSE 0 END AS stale,
-        COALESCE(p.fetched_at, i.fetched_at, e.first_seen_at) AS last_refreshed
+        COALESCE(p.fetched_at, i.fetched_at, e.first_seen_at) AS last_refreshed,
+        (SELECT COUNT(*) FROM gh_pr_artifact a WHERE a.pr_id = e.id) AS artifact_count
     FROM inbox_entry e
     LEFT JOIN gh_pr p ON p.node_id = e.id
     LEFT JOIN gh_issue i ON i.node_id = e.id

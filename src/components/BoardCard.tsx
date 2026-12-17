@@ -12,6 +12,7 @@ import type { PrRef } from "./CiChecksPopover";
 import { AutoMergeBadge, CiBadge, CommentsBadge, MergeStateBadge, MergeableBadge, StackBadge } from "./InboxBadges";
 import { Icon } from "./icons";
 import { Tooltip } from "./Tooltip";
+import { CardArtifactsBadge, MetaArtifactSync } from "./ArtifactControls";
 import { AgentSessionItems, KebabMenu } from "./KebabMenu";
 import { RoutineLaunchModal } from "./routines/RoutineLaunchModal";
 import { cardContextKey, useActiveRoutineRuns } from "../lib/routines";
@@ -97,10 +98,12 @@ export function MetaRow({
   meta,
   inherited,
   onDelete,
+  cardType,
 }: {
   meta: BoardMeta;
   inherited: boolean;
   onDelete: () => void;
+  cardType?: "pr" | "issue";
 }) {
   const open = () => {
     if (meta.kind === "file") api.openInDefaultApp(meta.value).catch((e) => toast.error(String(e)));
@@ -146,6 +149,7 @@ export function MetaRow({
         </button>
       )}
       {inherited && <span className="faint">from issue</span>}
+      {!inherited && <MetaArtifactSync meta={meta} cardType={cardType} />}
       {meta.kind === "claude_session" && (
         <button className="btn-icon" title="Copy resume command" onClick={copyResume}>
           <Icon name="copy" size={12} />
@@ -736,6 +740,7 @@ export function BoardCard({
           <MergeStateBadge state={card.merge_state_status} stacked={card.stack_number != null} />
           <AutoMergeBadge method={card.auto_merge} />
           <CommentsBadge count={card.pending_threads} onClick={() => showConversations(card.id)} />
+          <CardArtifactsBadge card={card} />
         </div>
       )}
       {card.type === "pr" && shownReviewers.length > 0 && <ReviewersRow reviewers={shownReviewers} />}
@@ -828,7 +833,13 @@ export function BoardCard({
           {visibleMeta.length > 0 && (
             <div className="board-meta-list">
               {visibleMeta.map((m) => (
-                <MetaRow key={m.id} meta={m} inherited={inheritedIds.has(m.id)} onDelete={() => onDeleteMeta(m.id)} />
+                <MetaRow
+                  key={m.id}
+                  meta={m}
+                  inherited={inheritedIds.has(m.id)}
+                  onDelete={() => onDeleteMeta(m.id)}
+                  cardType={card.type}
+                />
               ))}
             </div>
           )}

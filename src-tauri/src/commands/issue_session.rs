@@ -215,6 +215,10 @@ mod tests {
             cwd: None,
             created_at: String::new(),
             harness: None,
+            gh_artifact_name: None,
+            gh_artifact_hash: None,
+            gh_artifact_pushed_at: None,
+            gh_artifact_error: None,
         }
     }
 

@@ -86,6 +86,10 @@ export const MAJOR_ACTIONS = new Set([
   "board_open_agent",
   "board_meta_add",
   "board_meta_delete",
+  "board_meta_set_artifact_sync",
+  "board_meta_push_artifact",
+  "gh_artifacts_settings_set",
+  "explainer_publish",
   // agent sessions, worktrees, terminals
   "review_open_agent",
   "resume_claude_session",

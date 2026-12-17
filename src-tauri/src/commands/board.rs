@@ -47,7 +47,8 @@ pub(crate) const CARD_VIEW: &str = "(
         s.stack_number, s.stack_position,
         COALESCE(s.viewer_can_update_branch, 0) AS viewer_can_update_branch,
         s.auto_merge_method AS auto_merge,
-        s.latest_reviews_json
+        s.latest_reviews_json,
+        (SELECT COUNT(*) FROM gh_pr_artifact a WHERE a.pr_id = b.id) AS artifact_count
     FROM board_card b
     LEFT JOIN gh_pr p ON p.node_id = b.id
     LEFT JOIN gh_issue i ON i.node_id = b.id

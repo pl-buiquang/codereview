@@ -1,7 +1,7 @@
 import { timeAgo } from "../lib/timeAgo";
 import type { InboxItem } from "../lib/types";
 import { ArchiveButton } from "./ArchiveButton";
-import { BotBadge, CiBadge, ReasonBadge, StaleBadge, StatusPill, TypeBadge } from "./InboxBadges";
+import { ArtifactsBadge, BotBadge, CiBadge, ReasonBadge, StaleBadge, StatusPill, TypeBadge } from "./InboxBadges";
 import { RepoName } from "./RepoName";
 import { Icon } from "./icons";
 
@@ -78,6 +78,7 @@ export function InboxItemRow({
               state={item.ci_state}
               pr={{ owner: item.repo.split("/")[0], name: item.repo.split("/")[1], number: item.number }}
             />}
+          {item.type === "pr" && <ArtifactsBadge count={item.artifact_count} />}
         </div>
 
         <a className="pr-title" href={item.url} target="_blank" rel="noreferrer">

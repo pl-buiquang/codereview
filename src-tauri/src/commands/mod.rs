@@ -9,6 +9,7 @@ pub mod editor;
 pub mod export;
 pub mod focus;
 pub mod gh;
+pub mod gh_artifacts;
 pub mod graph;
 pub mod hosts;
 pub mod image_diff;

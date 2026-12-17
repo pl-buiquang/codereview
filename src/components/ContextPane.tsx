@@ -9,7 +9,10 @@ import { RunStatusBadge } from "./routines/RunStatusBadge";
 import { formatDuration, prContextKey } from "../lib/routines";
 import { timeAgo } from "../lib/timeAgo";
 import { useUIStore } from "../store";
-import type { BoardMetaKind } from "../lib/types";
+import type { BoardMeta, BoardMetaKind } from "../lib/types";
+import { isHtmlArtifact, isStaleArtifact, pushedNames, usePrArtifacts } from "../lib/artifacts";
+import { ArtifactPane } from "./ArtifactPane";
+import { usePrMeta } from "./PrMetaPanel";
 
 /** The review's left-pane "Context" tab: the linked board card's metadata
  *  (plan/spec files, links, notes, Claude sessions), including items
@@ -65,6 +68,7 @@ export function ContextPane({ owner, name, number }: { owner: string; name: stri
         <button className="btn btn-sm" disabled={track.isPending} onClick={() => track.mutate()}>
           {track.isPending ? "Tracking…" : "Track on board"}
         </button>
+        <ArtifactsSection owner={owner} name={name} number={number} meta={[]} />
         <RoutineRunsSection owner={owner} name={name} number={number} />
       </div>
     );
@@ -92,7 +96,13 @@ export function ContextPane({ owner, name, number }: { owner: string; name: stri
       {allMeta.length > 0 && (
         <div className="board-meta-list">
           {allMeta.map((m) => (
-            <MetaRow key={m.id} meta={m} inherited={inheritedIds.has(m.id)} onDelete={() => metaDelete.mutate(m.id)} />
+            <MetaRow
+              key={m.id}
+              meta={m}
+              inherited={inheritedIds.has(m.id)}
+              onDelete={() => metaDelete.mutate(m.id)}
+              cardType={card.type}
+            />
           ))}
         </div>
       )}
@@ -109,8 +119,71 @@ export function ContextPane({ owner, name, number }: { owner: string; name: stri
         </button>
       )}
 
+      <ArtifactsSection owner={owner} name={name} number={number} meta={card.meta} />
       <RoutineRunsSection owner={owner} name={name} number={number} />
     </div>
+  );
+}
+
+function ArtifactsSection({
+  owner,
+  name,
+  number,
+  meta,
+}: {
+  owner: string;
+  name: string;
+  number: number;
+  meta: BoardMeta[];
+}) {
+  const { enabled, artifacts, query } = usePrArtifacts(owner, name, number);
+  const prMeta = usePrMeta(owner, name, number).data;
+  const [open, setOpen] = useState<number | null>(null);
+  if (!enabled) return null;
+  const head = prMeta?.headRefOid ?? null;
+  const pushed = pushedNames(meta);
+
+  return (
+    <section className="context-artifacts">
+      <h4 className="context-pane-heading">GitHub artifacts</h4>
+      {query.isLoading && <p className="muted">Loading artifacts…</p>}
+      {query.isSuccess && artifacts.length === 0 && <p className="muted">No artifacts on this PR.</p>}
+      {artifacts.map((a) => (
+        <button
+          key={a.number}
+          type="button"
+          className="context-artifact"
+          data-testid="context-artifact"
+          onClick={() => setOpen(a.number)}
+        >
+          <span className="context-artifact-name">{a.name}</span>
+          <span className="artifact-badge">{isHtmlArtifact(a) ? "HTML" : "MD"}</span>
+          {pushed.has(a.name) && (
+            <span className="artifact-badge" title="Published from a file of this card">
+              from here
+            </span>
+          )}
+          {isStaleArtifact(a, head) && (
+            <span className="artifact-badge artifact-badge-stale" title={`For commit ${a.commit_oid}`}>
+              earlier commit
+            </span>
+          )}
+          <span className="muted">
+            {a.author ?? "unknown"}
+            {a.updated_at && ` · ${timeAgo(a.updated_at)}`}
+          </span>
+        </button>
+      ))}
+      {open != null && (
+        <ArtifactPane
+          artifacts={artifacts}
+          initial={open}
+          prUrl={prMeta?.url ?? null}
+          head={head}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </section>
   );
 }
 

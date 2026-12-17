@@ -2,15 +2,23 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { RoutineRun } from "../lib/types";
+import type { PrArtifact, RoutineRun } from "../lib/types";
 
 const routineRunList = vi.fn();
 const boardCardForPr = vi.fn();
+const ghArtifactsSettings = vi.fn();
+const prArtifactsList = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
     routineRunList: (...a: unknown[]) => routineRunList(...a),
     boardCardForPr: (...a: unknown[]) => boardCardForPr(...a),
     boardMetaTags: () => Promise.resolve([]),
+    ghArtifactsSettings: () => ghArtifactsSettings(),
+    prArtifactsList: (...a: unknown[]) => prArtifactsList(...a),
+    prArtifactsRefresh: () => Promise.resolve([]),
+    mirrorPrMeta: () => Promise.resolve(null),
+    prMeta: () => Promise.resolve({ url: "https://github.com/Acme/widgets/pull/7", headRefOid: "head2" }),
+    openUrl: vi.fn(() => Promise.resolve()),
   },
 }));
 
@@ -59,6 +67,8 @@ describe("ContextPane routine runs", () => {
   beforeEach(() => {
     routineRunList.mockReset();
     boardCardForPr.mockReset().mockResolvedValue(null);
+    ghArtifactsSettings.mockReset().mockResolvedValue({ enabled: false });
+    prArtifactsList.mockReset().mockResolvedValue([]);
   });
 
   it("lists the PR's runs with their full result and opens one in Sessions", async () => {
@@ -84,5 +94,56 @@ describe("ContextPane routine runs", () => {
     routineRunList.mockResolvedValue([]);
     renderPane();
     expect(await screen.findByText("No routine runs yet.")).toBeTruthy();
+  });
+});
+
+const artifact = (over: Partial<PrArtifact>): PrArtifact => ({
+  number: 1,
+  name: "Assessment",
+  type: "generic",
+  body: "## Focus\n\nCheck **auth**",
+  commit_oid: "head2",
+  author: "octo",
+  updated_by: "octo",
+  created_at: null,
+  updated_at: null,
+  ...over,
+});
+
+describe("ContextPane GitHub artifacts", () => {
+  beforeEach(() => {
+    routineRunList.mockReset().mockResolvedValue([]);
+    boardCardForPr.mockReset().mockResolvedValue(null);
+    ghArtifactsSettings.mockReset().mockResolvedValue({ enabled: true });
+    prArtifactsList.mockReset();
+  });
+
+  it("is hidden while the feature is off", async () => {
+    ghArtifactsSettings.mockResolvedValue({ enabled: false });
+    renderPane();
+    expect(await screen.findByText("No routine runs yet.")).toBeTruthy();
+    expect(screen.queryByText("GitHub artifacts")).toBeNull();
+    expect(prArtifactsList).not.toHaveBeenCalled();
+  });
+
+  it("lists artifacts, flags older commits and renders HTML sandboxed", async () => {
+    prArtifactsList.mockResolvedValue([
+      artifact({}),
+      artifact({ number: 2, name: "Visual Diff", type: "embedded_html", body: "<p>diff</p>", commit_oid: "head1" }),
+    ]);
+    renderPane();
+    const rows = await screen.findAllByTestId("context-artifact");
+    expect(rows).toHaveLength(2);
+    expect(prArtifactsList).toHaveBeenCalledWith("Acme", "widgets", 7);
+    expect(await screen.findByText("earlier commit")).toBeTruthy();
+
+    await userEvent.click(rows[0]);
+    expect((await screen.findByText("auth")).tagName).toBe("STRONG");
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Artifact" }), "2");
+    const frame = screen.getByTitle("Visual Diff");
+    expect(frame.getAttribute("srcdoc")).toBe("<p>diff</p>");
+    expect(frame.getAttribute("sandbox")).toContain("allow-scripts");
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-same-origin");
   });
 });

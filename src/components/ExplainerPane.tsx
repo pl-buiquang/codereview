@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { explainerUrl, runExplainer, useExplainerStatus } from "../lib/explainer";
 import { toast } from "../lib/toast";
+import { useArtifactsEnabled } from "../lib/artifacts";
 import type { ExplainerStatus } from "../lib/types";
 
 export function explainerNote(status: ExplainerStatus | undefined): string | null {
@@ -44,6 +45,23 @@ export function ExplainerPane({
 
   const running = status?.state === "running";
   const note = explainerNote(status);
+  const artifactsEnabled = useArtifactsEnabled();
+  const publish = useMutation({
+    mutationFn: () => api.explainerPublish(reviewId),
+    onSuccess: () => {
+      toast.info("Published the explainer to the PR's Artifacts tab");
+      queryClient.invalidateQueries({ queryKey: ["pr-artifacts"] });
+      queryClient.invalidateQueries({ queryKey: ["board"] });
+    },
+    onError: (e) => toast.error(String(e)),
+  });
+  const publishable = artifactsEnabled && !!status?.rel?.startsWith("pr/");
+  const publishBlocked =
+    status?.state === "stale"
+      ? "Generated for an earlier head: regenerate it first"
+      : running
+        ? "Wait for the run to finish"
+        : null;
   return (
     <>
       <div className="quick-view-backdrop" onClick={onClose} />
@@ -63,6 +81,16 @@ export function ExplainerPane({
               onClick={() => void runExplainer(reviewId, queryClient)}
             >
               {status.state === "none" ? "Generate" : "Regenerate"}
+            </button>
+          )}
+          {publishable && (
+            <button
+              className="btn btn-sm"
+              disabled={publishBlocked != null || publish.isPending}
+              title={publishBlocked ?? "Publish this page as the PR's “Explainer” artifact on GitHub"}
+              onClick={() => publish.mutate()}
+            >
+              {publish.isPending ? "Publishing…" : "Publish to GitHub"}
             </button>
           )}
           {status?.path && (
