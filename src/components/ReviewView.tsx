@@ -90,7 +90,7 @@ import { ReviewSummaryRow } from "./ReviewSummaryRow";
 import { ReviewSwitcher } from "./ReviewSwitcher";
 import { StackNav } from "./StackNav";
 import { actionFor } from "../lib/shortcuts";
-import { trackShortcut } from "../lib/activity";
+import { trackPane, trackShortcut, usePaneActivity } from "../lib/activity";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
 import { ArtifactsBadge, AutoMergeBadge, CiBadge, MergeableBadge, ReviewDecisionBadge, PrStatusChip } from "./InboxBadges";
 import { ArtifactPane } from "./ArtifactPane";
@@ -195,6 +195,8 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [chatCollapsed, setChatCollapsed] = useState(true);
   const [prDetailsCollapsed, setPrDetailsCollapsed] = useState(true);
+  const paneState = useRef({ sidebarCollapsed, chatCollapsed, prDetailsCollapsed });
+  paneState.current = { sidebarCollapsed, chatCollapsed, prDetailsCollapsed };
   const [leftWidth, setLeftWidth] = useState(248);
   const [rightWidth, setRightWidth] = useState(360);
   const [maximized, setMaximized] = useState<"left" | "right" | null>(null);
@@ -223,6 +225,11 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   // file when a match lands inside it.
   const [searchOpen, setSearchOpen] = useState(false);
   const [fileJumpOpen, setFileJumpOpen] = useState(false);
+  usePaneActivity("filePane", filePanePath != null);
+  usePaneActivity("altPane", altPane != null, { kind: altPane?.kind });
+  usePaneActivity("find", searchOpen);
+  usePaneActivity("fileJump", fileJumpOpen);
+  usePaneActivity("shortcutHelp", showHelp);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchIdx, setSearchIdx] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -316,6 +323,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   const toggleRightMaximize = useCallback(() => toggleMaximize("right"), [toggleMaximize]);
 
   const toggleSidebar = useCallback(() => {
+    trackPane("sidebar", paneState.current.sidebarCollapsed);
     setMaximized((m) => (m === "left" ? null : m));
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -331,6 +339,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
     detailQuery.data.target.github_pr_number != null;
 
   const togglePrDetails = useCallback(() => {
+    trackPane("prDetails", paneState.current.prDetailsCollapsed);
     setPrDetailsCollapsed((prev) => {
       const next = !prev;
       api
@@ -341,6 +350,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   }, [reviewId]);
 
   const toggleChat = useCallback(() => {
+    trackPane("chat", paneState.current.chatCollapsed);
     setMaximized((m) => (m === "right" ? null : m));
     setChatCollapsed((prev) => {
       const next = !prev;
@@ -384,6 +394,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   );
 
   const openChat = useCallback(() => {
+    if (paneState.current.chatCollapsed) trackPane("chat", true);
     setChatCollapsed((prev) => {
       if (prev) {
         api.setChatCollapsed(reviewId, false);

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { usePaneActivity } from "../lib/activity";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { toast } from "../lib/toast";
@@ -178,6 +179,7 @@ export function InboxView() {
 
   const [quickItem, setQuickItem] = useState<InboxItem | null>(null);
   const closeQuick = () => setQuickItem(null);
+  usePaneActivity("quickView", quickItem != null, { number: quickItem?.number });
 
   // Quick view: Open review resumes the latest review when there is one, and either way
   // the PR ends up tracked, which takes it out of the inbox.

@@ -7,7 +7,7 @@ import { categorize, compileCategoryRules } from "../lib/fileCategory";
 import { isEditableTarget } from "../lib/keyboard";
 import { currentShortcutBindings, useSettingsStore } from "../lib/settings";
 import { actionFor } from "../lib/shortcuts";
-import { trackShortcut } from "../lib/activity";
+import { trackPane, trackShortcut } from "../lib/activity";
 import type { InboxItem } from "../lib/types";
 import { DiffViewer } from "./DiffViewer";
 import { FileJumpPicker } from "./FileJumpPicker";
@@ -153,6 +153,7 @@ export function QuickDiffPane({
         return;
       e.preventDefault();
       trackShortcut("togglePrDetails");
+      trackPane("quickDetails", !detailsOpen);
       setDetailsOpen((o) => !o);
     };
     window.addEventListener("keydown", onKey);
@@ -220,7 +221,10 @@ export function QuickDiffPane({
               title={detailsOpen ? "Hide PR details (Space)" : "Show PR details (Space)"}
               aria-label={detailsOpen ? "Hide PR details" : "Show PR details"}
               aria-expanded={detailsOpen}
-              onClick={() => setDetailsOpen((o) => !o)}
+              onClick={() => {
+                trackPane("quickDetails", !detailsOpen);
+                setDetailsOpen((o) => !o);
+              }}
             >
               <Icon name="chev" size={14} className="quick-view-details-chev" />
             </button>

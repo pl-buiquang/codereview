@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useCommandPaletteStore } from "../lib/commandPalette";
+import { usePaneActivity } from "../lib/activity";
 import { searchPalette, type PaletteResult } from "../lib/commandPaletteSearch";
 import { parseRepoBasePaths, useSettingsStore } from "../lib/settings";
 import { timeAgo } from "../lib/timeAgo";
@@ -11,6 +12,7 @@ import { Icon } from "./icons";
 
 export function CommandPalette() {
   const open = useCommandPaletteStore((s) => s.open);
+  usePaneActivity("palette", open);
   if (!open) return null;
   return <CommandPaletteInner />;
 }

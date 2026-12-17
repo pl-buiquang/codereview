@@ -3,7 +3,18 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const invokeMock = vi.fn(() => Promise.resolve());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...(a as [])) }));
 
-import { activityArgs, activityView, flushActivity, setActivityEnabled, track } from "./activity";
+import { renderHook } from "@testing-library/react";
+import {
+  activityArgs,
+  activityView,
+  flushActivity,
+  inputSource,
+  setActivityEnabled,
+  track,
+  trackPane,
+  trackShortcut,
+  usePaneActivity,
+} from "./activity";
 
 describe("activityArgs", () => {
   it("keeps ids, flags and short strings but drops free text and long values", () => {
@@ -68,5 +79,43 @@ describe("track", () => {
     expect(cmd).toBe("activity_record");
     expect(payload.events.map((e) => e.kind)).toEqual(["view", "shortcut"]);
     expect(typeof payload.events[0].ts).toBe("string");
+  });
+});
+
+describe("pane events", () => {
+  beforeEach(() => {
+    invokeMock.mockClear();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    setActivityEnabled(true);
+  });
+  afterEach(() => {
+    setActivityEnabled(false);
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+  });
+
+  const sent = () =>
+    (invokeMock.mock.calls as unknown as [string, { events: Record<string, unknown>[] }][]).flatMap(([, p]) => p.events);
+
+  it("attributes a pane change right after a shortcut to the keyboard", () => {
+    trackShortcut("toggleChat");
+    expect(inputSource()).toBe("key");
+    expect(inputSource(Date.now() + 1000)).toBe("click");
+    trackPane("chat", true);
+    flushActivity();
+    expect(sent()[1]).toMatchObject({ kind: "ui", pane: "chat", open: true, via: "key" });
+  });
+
+  it("records open/close transitions but not the initial state", () => {
+    const { rerender } = renderHook(({ open }) => usePaneActivity("filePane", open, { x: 1 }), {
+      initialProps: { open: false },
+    });
+    rerender({ open: false });
+    rerender({ open: true });
+    rerender({ open: false });
+    flushActivity();
+    expect(sent().map((e) => [e.pane, e.open, e.x])).toEqual([
+      ["filePane", true, 1],
+      ["filePane", false, 1],
+    ]);
   });
 });

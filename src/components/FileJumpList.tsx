@@ -20,6 +20,7 @@ import {
   type FileCategory,
 } from "../lib/fileCategory";
 import { useSettingsStore } from "../lib/settings";
+import { trackPane } from "../lib/activity";
 import { isDraftReply } from "../lib/threads";
 import { summaryLine } from "../lib/text";
 import { timeAgo } from "../lib/timeAgo";
@@ -496,6 +497,7 @@ export function FileJumpList({
               className={`sidebar-tab${activeTab === "files" ? " active" : ""}`}
               onClick={() => {
                 setActiveTab("files");
+                trackPane("leftTab", true, { tab: "files" });
                 setLeftPaneTab("files");
               }}
             >
@@ -514,6 +516,7 @@ export function FileJumpList({
                 className={`sidebar-tab${activeTab === "context" ? " active" : ""}`}
                 onClick={() => {
                   setActiveTab("context");
+                  trackPane("leftTab", true, { tab: "context" });
                   setLeftPaneTab("context");
                 }}
               >

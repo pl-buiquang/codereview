@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { invoke as rawInvoke } from "@tauri-apps/api/core";
 import type { HomeSection, Tab } from "../store";
 
@@ -10,6 +11,7 @@ export interface ActivityStatus {
 export type ActivityEvent = Record<string, unknown> & { kind: string; ts: string };
 
 const FLUSH_MS = 5000;
+const SHORTCUT_WINDOW_MS = 500;
 const MAX_STRING = 120;
 const MAX_LIST = 10;
 const FREE_TEXT_KEYS = /^(body|text|message|prompt|content|instructions|reply|summary|title|description|note)$/i;
@@ -18,6 +20,7 @@ let enabled = false;
 let queue: ActivityEvent[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let listening = false;
+let lastShortcutAt = -Infinity;
 
 export function activityEnabled(): boolean {
   return enabled;
@@ -74,7 +77,27 @@ export function track(kind: string, fields: Record<string, unknown> = {}) {
 }
 
 export function trackShortcut(id: string) {
+  lastShortcutAt = Date.now();
   track("shortcut", { id });
+}
+
+export function inputSource(now = Date.now()): "key" | "click" {
+  return now - lastShortcutAt <= SHORTCUT_WINDOW_MS ? "key" : "click";
+}
+
+export function trackPane(pane: string, open: boolean, fields: Record<string, unknown> = {}) {
+  track("ui", { ...fields, pane, open, via: inputSource() });
+}
+
+export function usePaneActivity(pane: string, open: boolean, fields?: Record<string, unknown>) {
+  const previous = useRef(open);
+  const latestFields = useRef(fields);
+  latestFields.current = fields;
+  useEffect(() => {
+    if (previous.current === open) return;
+    previous.current = open;
+    trackPane(pane, open, latestFields.current);
+  }, [pane, open]);
 }
 
 export function flushActivity() {
