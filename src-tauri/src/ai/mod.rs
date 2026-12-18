@@ -295,7 +295,7 @@ pub fn skills_from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Ve
         } else {
             None
         };
-        let found = named.or_else(|| skill_md_name(&input.to_string()));
+        let found = named.or_else(|| skill_md_read(name, input));
         if let Some(skill) = found.filter(|s| !s.is_empty()) {
             if !out.contains(&skill) {
                 out.push(skill);
@@ -305,12 +305,41 @@ pub fn skills_from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Ve
     out
 }
 
-fn skill_md_name(text: &str) -> Option<String> {
-    let end = text.find("/SKILL.md")?;
-    let dir = &text[..end];
-    let start = dir.rfind(['/', '\\', ' ', '"', '\''])? + 1;
+fn skill_md_read(tool: &str, input: &Value) -> Option<String> {
+    let field = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| input.get(*k).and_then(Value::as_str))
+    };
+    match tool.to_ascii_lowercase().as_str() {
+        "read" | "view" => field(&["file_path", "filePath", "path"]).and_then(skill_md_name),
+        "bash" | "command" | "shell" => field(&["command", "cmd"]).and_then(skill_md_in_shell),
+        _ => None,
+    }
+}
+
+fn skill_md_in_shell(command: &str) -> Option<String> {
+    const READERS: [&str; 8] = ["cat", "head", "tail", "sed", "less", "more", "bat", "nl"];
+    command
+        .split(['\n', ';', '|', '&'])
+        .filter_map(|segment| {
+            let mut words = segment.split_whitespace();
+            let reader = words.next()?.rsplit('/').next()?;
+            if !READERS.contains(&reader) {
+                return None;
+            }
+            words
+                .map(|w| w.trim_matches(['"', '\'']))
+                .filter(|w| !w.contains(['$', '*', '?', '`', '{', '}', '[', ']']))
+                .find_map(skill_md_name)
+        })
+        .next()
+}
+
+fn skill_md_name(path: &str) -> Option<String> {
+    let dir = path.strip_suffix("/SKILL.md")?;
+    let start = dir.rfind(['/', '\\'])? + 1;
     let name = &dir[start..];
-    let parent = &dir[..start.saturating_sub(1)];
+    let parent = &dir[..start - 1];
     (parent.ends_with("skills") || parent.contains("/skills/")).then(|| name.to_string())
 }
 
@@ -626,11 +655,44 @@ mod tests {
             call("command", json!({ "command": "cat docs/SKILL.md" })),
             call("Read", json!({ "file_path": "/h/notes/README.md" })),
             call("skill", json!({ "name": "grilling" })),
+            call(
+                "Read",
+                json!({ "file_path": "/h/.claude/skills/tdd/SKILL.md" }),
+            ),
+            call(
+                "bash",
+                json!({ "command": "cd /x && sed -n 1,40p '/h/skills/pr/SKILL.md'" }),
+            ),
         ];
         assert_eq!(
             skills_from_events(&events),
-            vec!["grilling", "pr-review", "my-voice"]
+            vec!["grilling", "pr-review", "my-voice", "tdd", "pr"]
         );
+    }
+
+    #[test]
+    fn skill_md_mentions_that_are_not_literal_reads_are_not_skills() {
+        use serde_json::json;
+        let events = [
+            call(
+                "Bash",
+                json!({ "command": "for f in ~/.claude/skills/*; do head \"$f/SKILL.md\"; done" }),
+            ),
+            call(
+                "Bash",
+                json!({ "command": "cat ~/.claude/skills/*/SKILL.md" }),
+            ),
+            call(
+                "Bash",
+                json!({ "command": "ls ~/.claude/skills/tdd/SKILL.md" }),
+            ),
+            call("Grep", json!({ "path": "/h/.claude/skills/tdd/SKILL.md" })),
+            call(
+                "Write",
+                json!({ "file_path": "/h/.claude/skills/new/SKILL.md" }),
+            ),
+        ];
+        assert!(skills_from_events(&events).is_empty());
     }
 
     #[test]
