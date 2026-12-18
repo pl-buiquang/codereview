@@ -4442,9 +4442,29 @@ tr.search-current {
 .rev-row.selected {
   border-color: var(--accent);
 }
-.rev-check {
+.select-cell {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  margin: -12px 0 -12px -14px;
+  padding-left: 4px;
+  cursor: pointer;
+}
+.select-cell input {
   margin: 0;
   cursor: pointer;
+}
+.rev-row.selecting {
+  user-select: none;
+}
+.rev-row.selecting:hover {
+  border-color: var(--border-strong);
+}
+.rev-row.selecting.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 .rev-selbar {
   display: flex;
@@ -7301,7 +7321,7 @@ tr.def-flash > td {
   background: var(--bg-hover, var(--surface-2));
 }
 .commit-picker-row.selected {
-  background: var(--accent-soft, var(--surface-2));
+  background: var(--accent-soft);
   box-shadow: inset 2px 0 0 var(--accent, currentColor);
 }
 .commit-picker-sha {

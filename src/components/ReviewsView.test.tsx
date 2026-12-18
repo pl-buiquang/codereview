@@ -23,6 +23,9 @@ vi.mock("../lib/confirm", () => ({ confirmDialog: (...a: unknown[]) => confirmDi
 vi.mock("../lib/toast", () => ({ toast: { info: (m: string) => toastInfo(m), error: vi.fn() } }));
 
 import { ReviewsView } from "./ReviewsView";
+import { useUIStore } from "../store";
+
+const openReview = vi.fn();
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString();
@@ -68,10 +71,13 @@ function renderView() {
   );
 }
 
+const enterSelect = () => userEvent.click(screen.getByRole("button", { name: "Select" }));
+const row = (id: number) => screen.getByText(`Review ${id}`);
 const box = (id: number) => screen.getByRole("checkbox", { name: `Select review Review ${id}` });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  useUIStore.setState({ openReview });
   confirmDialog.mockResolvedValue(true);
   deleteReviews.mockImplementation((ids: number[]) => Promise.resolve(ids.length));
 });
@@ -95,8 +101,9 @@ describe("ReviewsView batch clean up", () => {
     ]);
     renderView();
     await screen.findByText("Review 1");
+    await enterSelect();
     await userEvent.click(box(1));
-    await userEvent.click(box(3));
+    await userEvent.click(row(3));
     await userEvent.click(screen.getByRole("button", { name: /^Local/ }));
     await userEvent.click(screen.getByRole("button", { name: /Delete selected \(1\)/ }));
     await waitFor(() => expect(deleteReviews).toHaveBeenCalledWith([1]));
@@ -107,6 +114,7 @@ describe("ReviewsView batch clean up", () => {
     listReviews.mockResolvedValue([1, 2, 3, 4].map((id) => summary(id, { days: id })));
     renderView();
     await screen.findByText("Review 1");
+    await enterSelect();
     await userEvent.click(box(1));
     const user = userEvent.setup();
     await user.keyboard("{Shift>}");
@@ -117,6 +125,22 @@ describe("ReviewsView batch clean up", () => {
     expect((box(4) as HTMLInputElement).checked).toBe(false);
     await userEvent.click(screen.getByRole("checkbox", { name: "Select all visible reviews" }));
     expect(screen.getByRole("button", { name: /Delete selected \(4\)/ })).toBeTruthy();
+  });
+
+  it("opens on row click outside select mode, toggles inside it, and Esc leaves it", async () => {
+    listReviews.mockResolvedValue([summary(1, { days: 1 })]);
+    renderView();
+    await screen.findByText("Review 1");
+    expect(screen.queryByRole("checkbox", { name: "Select review Review 1" })).toBeNull();
+    await userEvent.click(row(1));
+    expect(openReview).toHaveBeenCalledWith(1);
+    openReview.mockClear();
+    await enterSelect();
+    await userEvent.click(row(1));
+    expect(openReview).not.toHaveBeenCalled();
+    expect((box(1) as HTMLInputElement).checked).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("checkbox", { name: "Select review Review 1" })).toBeNull();
   });
 
   it("cleans up local reviews older than a month from the dropdown", async () => {

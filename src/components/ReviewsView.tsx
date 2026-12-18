@@ -11,6 +11,8 @@ import { statusLabel, statusBadgeClass } from "../lib/status";
 import { OpenPrButton } from "./OpenPrButton";
 import { Icon } from "./icons";
 import { FilterList, FilterRail } from "./RailFilters";
+import { SelectAllBox, SelectCell, SelectModeToggle } from "./SelectMode";
+import { useSelection } from "../lib/useSelection";
 
 type SortKey = "modified" | "created" | "comments" | "title";
 
@@ -181,19 +183,8 @@ export function ReviewsView() {
   const [repoFilter, setRepoFilter] = useState<string | null>(null);
   const [verdictFilter, setVerdictFilter] = useState<string | null>(null);
   const [ageFilter, setAgeFilter] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Set<number>>(() => new Set());
-  const [anchor, setAnchor] = useState<number | null>(null);
-
   const all = reviewsQuery.data ?? [];
   const now = useMemo(() => Date.now(), [all]);
-
-  useEffect(() => {
-    const ids = new Set(all.map((r) => r.review.id));
-    setSelected((prev) => {
-      const next = new Set([...prev].filter((id) => ids.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [all]);
 
   const { statusEntries, originEntries, repoEntries, verdictEntries, ageEntries } = useMemo(() => {
     const tally = (get: (r: ReviewSummary) => string, labels?: Record<string, string>) => {
@@ -247,38 +238,10 @@ export function ReviewsView() {
     return sorted;
   }, [all, now, statusFilter, originFilter, repoFilter, verdictFilter, ageFilter, sort]);
 
-  const visibleSelected = filtered.filter((r) => selected.has(r.review.id)).map((r) => r.review.id);
-  const allVisibleSelected = filtered.length > 0 && visibleSelected.length === filtered.length;
-
-  const toggleRow = (index: number, shift: boolean) => {
-    const id = filtered[index].review.id;
-    const anchorIndex = anchor == null ? -1 : filtered.findIndex((r) => r.review.id === anchor);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (shift && anchorIndex >= 0) {
-        const [from, to] = anchorIndex < index ? [anchorIndex, index] : [index, anchorIndex];
-        const on = prev.has(anchor!);
-        for (const r of filtered.slice(from, to + 1)) {
-          if (on) next.add(r.review.id);
-          else next.delete(r.review.id);
-        }
-      } else if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-    if (!shift || anchorIndex < 0) setAnchor(id);
-  };
-
-  const toggleAllVisible = () => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      for (const r of filtered) {
-        if (allVisibleSelected) next.delete(r.review.id);
-        else next.add(r.review.id);
-      }
-      return next;
-    });
-  };
+  const allIds = useMemo(() => all.map((r) => r.review.id), [all]);
+  const rowIds = useMemo(() => filtered.map((r) => r.review.id), [filtered]);
+  const sel = useSelection(rowIds, allIds);
+  const visibleSelected = sel.visibleSelected;
 
   const deleteSelected = () => {
     const ids = visibleSelected;
@@ -365,22 +328,28 @@ export function ReviewsView() {
         <div className="cr-list">
           {filtered.length > 0 && (
             <div className="rev-selbar">
-              <label className="rev-selbar-all">
-                <SelectAllBox
-                  checked={allVisibleSelected}
-                  indeterminate={visibleSelected.length > 0 && !allVisibleSelected}
-                  onToggle={toggleAllVisible}
-                />
-                {visibleSelected.length > 0 ? `${visibleSelected.length} selected` : "Select all"}
-              </label>
-              {visibleSelected.length > 0 && (
+              <SelectModeToggle active={sel.active} onChange={sel.setActive} />
+              {sel.active && (
                 <>
-                  <button className="btn btn-sm btn-danger" disabled={batchDelete.isPending} onClick={deleteSelected}>
-                    <Icon name="trash" size={13} /> Delete selected ({visibleSelected.length})
-                  </button>
-                  <button className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>
-                    Clear
-                  </button>
+                  <label className="rev-selbar-all">
+                    <SelectAllBox
+                      label="Select all visible reviews"
+                      checked={sel.allSelected}
+                      indeterminate={sel.someSelected && !sel.allSelected}
+                      onToggle={sel.toggleAll}
+                    />
+                    {visibleSelected.length > 0 ? `${visibleSelected.length} selected` : "Select all"}
+                  </label>
+                  {visibleSelected.length > 0 && (
+                    <>
+                      <button className="btn btn-sm btn-danger" disabled={batchDelete.isPending} onClick={deleteSelected}>
+                        <Icon name="trash" size={13} /> Delete selected ({visibleSelected.length})
+                      </button>
+                      <button className="btn btn-sm btn-ghost" onClick={sel.clear}>
+                        Clear
+                      </button>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -397,8 +366,9 @@ export function ReviewsView() {
             <ReviewRow
               key={r.review.id}
               summary={r}
-              selected={selected.has(r.review.id)}
-              onToggleSelect={(shift) => toggleRow(i, shift)}
+              selecting={sel.active}
+              selected={sel.isSelected(r.review.id)}
+              onToggleSelect={(shift) => sel.toggleRow(i, shift)}
               prUrl={prUrlFor(r)}
               onOpen={() => openReview(r.review.id)}
               onDelete={async () => {
@@ -484,24 +454,9 @@ function CleanUpButton({
   );
 }
 
-function SelectAllBox({
-  checked,
-  indeterminate,
-  onToggle,
-}: {
-  checked: boolean;
-  indeterminate: boolean;
-  onToggle: () => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.indeterminate = indeterminate;
-  }, [indeterminate]);
-  return <input ref={ref} type="checkbox" aria-label="Select all visible reviews" checked={checked} onChange={onToggle} />;
-}
-
 function ReviewRow({
   summary,
+  selecting,
   selected,
   onToggleSelect,
   prUrl,
@@ -509,6 +464,7 @@ function ReviewRow({
   onDelete,
 }: {
   summary: ReviewSummary;
+  selecting: boolean;
   selected: boolean;
   onToggleSelect: (shift: boolean) => void;
   prUrl: string | null;
@@ -518,18 +474,11 @@ function ReviewRow({
   const { review, target, repo_label, comment_count } = summary;
   const kindLabel = target.kind === "github_pr" ? `PR #${target.github_pr_number}` : "local";
   return (
-    <div className={`card rev-row${selected ? " selected" : ""}`} onClick={onOpen}>
-      <input
-        type="checkbox"
-        className="rev-check"
-        aria-label={`Select review ${target.title}`}
-        checked={selected}
-        readOnly
-        onClick={(e) => {
-          e.stopPropagation();
-          onToggleSelect(e.shiftKey);
-        }}
-      />
+    <div
+      className={`card rev-row${selecting ? " selecting" : ""}${selected ? " selected" : ""}`}
+      onClick={(e) => (selecting ? onToggleSelect(e.shiftKey) : onOpen())}
+    >
+      {selecting && <SelectCell checked={selected} label={`Select review ${target.title}`} onToggle={onToggleSelect} />}
       <div className="rev-main">
         <span className="rev-title">{target.title}</span>
         <div className="rev-meta">
