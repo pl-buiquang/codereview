@@ -338,6 +338,7 @@ export function InboxView() {
   const canLoadMore = active === "archive" && archiveItems.length >= archiveLimit;
 
   return (
+    <div className="ws-chat-split">
     <section className="cr-main">
       <header className="cr-pagehead">
         <div>
@@ -503,7 +504,8 @@ export function InboxView() {
           onApproveAndMerge={(on) => quickApprove(quickItem, true, on)}
         />
       )}
-      <WorkspaceChatDrawer page="inbox" scope={chatScope} />
     </section>
+      <WorkspaceChatDrawer page="inbox" scope={chatScope} />
+    </div>
   );
 }

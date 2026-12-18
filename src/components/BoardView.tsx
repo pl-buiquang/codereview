@@ -98,6 +98,7 @@ export function BoardView() {
   const viewMode = useSettingsStore((s) => s.boardViewMode);
   const setViewMode = useSettingsStore((s) => s.setBoardViewMode);
   const listIncludeDone = useSettingsStore((s) => s.boardListIncludeDone);
+  const chatIncludeDone = useSettingsStore((s) => s.workspaceChatIncludeDone);
   const listQuery = useUIStore((s) => s.boardListQuery);
   const setListQuery = useUIStore((s) => s.setBoardListQuery);
   const [listSelectedIds, setListSelectedIds] = useState<string[] | null>(null);
@@ -409,6 +410,7 @@ export function BoardView() {
     query: viewMode === "list" ? listQuery : "",
     viewMode,
     includeDone: listIncludeDone,
+    chatIncludeDone,
     selectedIds: viewMode === "list" && listSelecting ? [...listSelectedSet].sort() : null,
   };
   usePublishWorkspaceView(
@@ -416,7 +418,9 @@ export function BoardView() {
     onHome,
     chatState,
     boardFiltersText(chatState, listSelecting ? listSelectedSet.size : 0),
-    listCards.map((c) => ({
+    listCards
+      .filter((c) => chatIncludeDone || c.lane !== "done" || (listSelecting && listSelectedSet.has(c.id)))
+      .map((c) => ({
       key: `${c.type}:${c.repo}#${c.number}`,
       kind: c.type,
       ref: `${c.repo}#${c.number}`,
@@ -582,6 +586,7 @@ export function BoardView() {
   };
 
   return (
+    <div className="ws-chat-split">
     <section className="cr-main">
       <header className="cr-pagehead">
         <div className="board-pagehead-title">
@@ -842,7 +847,8 @@ export function BoardView() {
 
       {showTrackDialog && <TrackPrDialog onClose={() => setShowTrackDialog(false)} />}
       {batchRoutineCards && <BatchRoutineModal cards={batchRoutineCards} onClose={() => setBatchRoutineCards(null)} />}
-      <WorkspaceChatDrawer page="board" scope="board" />
     </section>
+      <WorkspaceChatDrawer page="board" scope="board" />
+    </div>
   );
 }

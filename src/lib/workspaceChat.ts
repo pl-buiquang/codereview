@@ -11,6 +11,7 @@ export interface BoardViewState {
   query: string;
   viewMode: BoardViewMode;
   includeDone: boolean;
+  chatIncludeDone?: boolean;
   selectedIds?: string[] | null;
 }
 
@@ -132,7 +133,8 @@ const join = (parts: (string | null | false)[]) => parts.filter(Boolean).join(";
 export function boardFiltersText(s: BoardViewState, selectedCount: number): string {
   const f = s.filters;
   return join([
-    s.viewMode === "list" ? `list view${s.includeDone ? " (Done included)" : " (Done hidden)"}` : "kanban view",
+    `${s.viewMode} view`,
+    s.chatIncludeDone && (s.viewMode !== "list" || s.includeDone) ? "Done included" : "Done excluded",
     list("repos", f.repos),
     list("authors", f.authors),
     one("status", f.status),
@@ -184,6 +186,7 @@ export function restoreView(scope: WorkspaceChatScope, state: Record<string, unk
     const settings = useSettingsStore.getState();
     if (s.viewMode) settings.setBoardViewMode(s.viewMode);
     if (s.includeDone != null) settings.setBoardListIncludeDone(s.includeDone);
+    if (s.chatIncludeDone != null) settings.setWorkspaceChatIncludeDone(s.chatIncludeDone);
     if (s.viewMode === "list") ui.requestBoardSelection(s.selectedIds ?? null);
   } else if (scope === "inbox_new") {
     const s = state as unknown as InboxViewState;

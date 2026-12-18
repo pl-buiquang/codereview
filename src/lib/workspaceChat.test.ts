@@ -102,6 +102,13 @@ describe("state helpers", () => {
       board({ filters: { ...EMPTY_BOARD_FILTERS, repos: ["acme/widgets"], ci: "failing" }, query: "auth" }),
       2,
     );
-    expect(text).toBe('list view (Done hidden); repos: acme/widgets; CI: failing; search "auth"; 2 selected');
+    expect(text).toBe('list view; Done excluded; repos: acme/widgets; CI: failing; search "auth"; 2 selected');
+  });
+
+  it("says Done is included only when the chat and the view both let Done cards through", () => {
+    expect(boardFiltersText(board({ viewMode: "kanban", chatIncludeDone: true }), 0)).toBe("kanban view; Done included");
+    expect(boardFiltersText(board({ chatIncludeDone: true, includeDone: false }), 0)).toBe("list view; Done excluded");
+    expect(boardFiltersText(board({ chatIncludeDone: true, includeDone: true }), 0)).toBe("list view; Done included");
+    expect(boardFiltersText(board({ viewMode: "kanban" }), 0)).toBe("kanban view; Done excluded");
   });
 });

@@ -182,6 +182,8 @@ type PersistedSettings = Pick<
   | "sessionSummaryFork"
   | "workspaceChatDir"
   | "workspaceChatMaxItems"
+  | "workspaceChatIncludeDone"
+  | "workspaceChatWidth"
   | "shortcutOverrides"
 >;
 
@@ -239,6 +241,8 @@ const DEFAULTS: PersistedSettings = {
   sessionSummaryFork: false,
   workspaceChatDir: "",
   workspaceChatMaxItems: 50,
+  workspaceChatIncludeDone: false,
+  workspaceChatWidth: 440,
   shortcutOverrides: {},
 };
 
@@ -294,6 +298,10 @@ interface SettingsState {
   boardOverviewOpen: boolean;
   workspaceChatDir: string;
   workspaceChatMaxItems: number;
+  /** Board chat: send cards of the Done lane too (selected cards always go). */
+  workspaceChatIncludeDone: boolean;
+  /** Width in px of the Board / Inbox chat side panel. */
+  workspaceChatWidth: number;
   boardViewMode: BoardViewMode;
   boardListSort: BoardListSort;
   boardListGroup: BoardListGroup;
@@ -378,6 +386,8 @@ interface SettingsState {
   setBoardViewMode: (mode: BoardViewMode) => void;
   setWorkspaceChatDir: (dir: string) => void;
   setWorkspaceChatMaxItems: (n: number) => void;
+  setWorkspaceChatIncludeDone: (b: boolean) => void;
+  setWorkspaceChatWidth: (n: number) => void;
   setBoardListSort: (sort: BoardListSort) => void;
   setBoardListGroup: (group: BoardListGroup) => void;
   setBoardListIncludeDone: (on: boolean) => void;
@@ -500,6 +510,8 @@ export const useSettingsStore = create<SettingsState>()(
       setBoardViewMode: (boardViewMode) => set({ boardViewMode }),
       setWorkspaceChatDir: (workspaceChatDir) => set({ workspaceChatDir }),
       setWorkspaceChatMaxItems: (workspaceChatMaxItems) => set({ workspaceChatMaxItems }),
+      setWorkspaceChatIncludeDone: (workspaceChatIncludeDone) => set({ workspaceChatIncludeDone }),
+      setWorkspaceChatWidth: (workspaceChatWidth) => set({ workspaceChatWidth }),
       setBoardListSort: (boardListSort) => set({ boardListSort }),
       setBoardListGroup: (boardListGroup) => set({ boardListGroup }),
       setBoardListIncludeDone: (boardListIncludeDone) => set({ boardListIncludeDone }),

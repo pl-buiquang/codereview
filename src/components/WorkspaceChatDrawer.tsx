@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { api } from "../lib/api";
@@ -49,6 +49,32 @@ export function WorkspaceChatDrawer({ page, scope }: { page: Page; scope: Worksp
   return <DrawerBody key={scope} scope={scope} onClose={() => setOpen(page, false)} />;
 }
 
+const panelMaxWidth = () => Math.round(window.innerWidth * 0.6);
+
+function useResizablePanelWidth() {
+  const width = useSettingsStore((s) => s.workspaceChatWidth);
+  const setWidth = useSettingsStore((s) => s.setWorkspaceChatWidth);
+  const [live, setLive] = useState<number | null>(null);
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    let next = width;
+    const onMove = (ev: MouseEvent) => {
+      next = Math.max(280, Math.min(panelMaxWidth(), width - (ev.clientX - startX)));
+      setLive(next);
+    };
+    const onUp = () => {
+      document.removeEventListener("mousemove", onMove);
+      document.removeEventListener("mouseup", onUp);
+      setWidth(next);
+      setLive(null);
+    };
+    document.addEventListener("mousemove", onMove);
+    document.addEventListener("mouseup", onUp);
+  };
+  return { width: live ?? width, startResize };
+}
+
 function chatLabel(c: WorkspaceChat): string {
   return `${c.title ?? "Naming…"} (${c.item_count})`;
 }
@@ -62,8 +88,11 @@ function DrawerBody({ scope, onClose }: { scope: WorkspaceChatScope; onClose: ()
   const setActiveChat = useWorkspaceViews((s) => s.setActiveChat);
   const workdir = useSettingsStore((s) => s.workspaceChatDir);
   const max = useSettingsStore((s) => s.workspaceChatMaxItems);
+  const includeDone = useSettingsStore((s) => s.workspaceChatIncludeDone);
+  const setIncludeDone = useSettingsStore((s) => s.setWorkspaceChatIncludeDone);
   const aiOff = useAiDisabledReason();
   const [maximized, setMaximized] = useState(false);
+  const { width, startResize } = useResizablePanelWidth();
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -132,7 +161,13 @@ function DrawerBody({ scope, onClose }: { scope: WorkspaceChatScope; onClose: ()
   const hidden = chats.filter((c) => !visible.some((v) => v.id === c.id));
 
   return (
-    <aside className={`ws-chat-drawer${maximized ? " ws-chat-drawer--max" : ""}`} aria-label="Chat">
+    <>
+    {!maximized && <div className="resize-handle" onMouseDown={startResize} />}
+    <aside
+      className={`ws-chat-drawer${maximized ? " ws-chat-drawer--max" : ""}`}
+      aria-label="Chat"
+      style={{ "--ws-chat-width": `${width}px` } as CSSProperties}
+    >
       <div className="chat-header">
         <span className="chat-title">
           <button className="btn btn-sm btn-ghost sidebar-toggle" title="Hide chat (Esc)" onClick={onClose}>
@@ -149,6 +184,12 @@ function DrawerBody({ scope, onClose }: { scope: WorkspaceChatScope; onClose: ()
           <Icon name="bot" size={13} />
           Chat
         </span>
+        {scope === "board" && (
+          <label className="ws-chat-include-done" title="Also send the cards of the Done lane to a new chat (selected cards are always sent)">
+            <input type="checkbox" checked={includeDone} onChange={(e) => setIncludeDone(e.target.checked)} />
+            Include Done
+          </label>
+        )}
         {current && (
           <span className={`ws-chat-count${overCap ? " ws-chat-count--over" : ""}`} title={current.filtersText || "No filters"}>
             {current.total} in view
@@ -221,6 +262,7 @@ function DrawerBody({ scope, onClose }: { scope: WorkspaceChatScope; onClose: ()
         </div>
       )}
     </aside>
+    </>
   );
 }
 
