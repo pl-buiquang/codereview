@@ -326,7 +326,7 @@ describe("ReviewView focus overlay", () => {
     handlers.boardCardForPr = vi
       .fn()
       .mockResolvedValueOnce(null)
-      .mockResolvedValue({ card: { id: "PR_5" }, discarded_at: null });
+      .mockResolvedValue({ card: { id: "PR_5" }, discarded_at: null, meta: [], inherited_meta: [] });
     handlers.boardTrack = vi.fn(() => Promise.resolve("PR_5"));
     const user = userEvent.setup();
     renderReview();

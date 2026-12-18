@@ -167,6 +167,7 @@ type PersistedSettings = Pick<
   | "markEdits"
   | "diffMarkers"
   | "stackNavReplacesTab"
+  | "relatedPrReplacesTab"
   | "largeDiffMaxLines"
   | "fileTestPatterns"
   | "fileConfigPatterns"
@@ -223,6 +224,7 @@ const DEFAULTS: PersistedSettings = {
   markEdits: true,
   diffMarkers: true,
   stackNavReplacesTab: true,
+  relatedPrReplacesTab: true,
   largeDiffMaxLines: 3000,
   fileTestPatterns: DEFAULT_TEST_PATTERNS,
   fileConfigPatterns: DEFAULT_CONFIG_PATTERNS,
@@ -281,6 +283,7 @@ interface SettingsState {
   /** Show the +/- marker column in diffs. */
   diffMarkers: boolean;
   stackNavReplacesTab: boolean;
+  relatedPrReplacesTab: boolean;
   /** Files with more changed lines (add + del) are not rendered in the diff. */
   largeDiffMaxLines: number;
   /** Master switch for every app-spawned AI feature (chat, focus, AI review, overview, routines). */
@@ -358,6 +361,7 @@ interface SettingsState {
   setMarkEdits: (b: boolean) => void;
   setDiffMarkers: (b: boolean) => void;
   setStackNavReplacesTab: (b: boolean) => void;
+  setRelatedPrReplacesTab: (b: boolean) => void;
   setLargeDiffMaxLines: (n: number) => void;
   setFileTestPatterns: (s: string) => void;
   setFileConfigPatterns: (s: string) => void;
@@ -479,6 +483,7 @@ export const useSettingsStore = create<SettingsState>()(
       setMarkEdits: (markEdits) => set({ markEdits }),
       setDiffMarkers: (diffMarkers) => set({ diffMarkers }),
       setStackNavReplacesTab: (stackNavReplacesTab) => set({ stackNavReplacesTab }),
+      setRelatedPrReplacesTab: (relatedPrReplacesTab) => set({ relatedPrReplacesTab }),
       setLargeDiffMaxLines: (largeDiffMaxLines) => set({ largeDiffMaxLines }),
       setFileTestPatterns: (fileTestPatterns) => set({ fileTestPatterns }),
       setFileConfigPatterns: (fileConfigPatterns) => set({ fileConfigPatterns }),

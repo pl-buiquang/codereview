@@ -1198,6 +1198,9 @@ td.diff-code {
   font-size: var(--fs-xs);
   color: var(--text-2);
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .status-badge {
   font-size: var(--fs-xs);
@@ -4798,9 +4801,15 @@ input[type="range"] {
 }
 .review-stack-nav {
   display: inline-flex;
+  align-items: center;
   gap: 1px;
-  margin-left: 4px;
-  vertical-align: middle;
+}
+.review-related-select {
+  height: 20px;
+  max-width: 180px;
+  padding: 0 4px;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
 }
 .review-stack-nav-btn {
   display: inline-flex;

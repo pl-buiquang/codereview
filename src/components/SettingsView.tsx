@@ -312,6 +312,8 @@ function GeneralSection() {
   const setMarkEdits = useSettingsStore((s) => s.setMarkEdits);
   const stackNavReplacesTab = useSettingsStore((s) => s.stackNavReplacesTab);
   const setStackNavReplacesTab = useSettingsStore((s) => s.setStackNavReplacesTab);
+  const relatedPrReplacesTab = useSettingsStore((s) => s.relatedPrReplacesTab);
+  const setRelatedPrReplacesTab = useSettingsStore((s) => s.setRelatedPrReplacesTab);
   const largeDiffMaxLines = useSettingsStore((s) => s.largeDiffMaxLines);
   const setLargeDiffMaxLines = useSettingsStore((s) => s.setLargeDiffMaxLines);
   const setBoardStatusBorderSide = useSettingsStore((s) => s.setBoardStatusBorderSide);
@@ -461,6 +463,17 @@ function GeneralSection() {
             type="checkbox"
             checked={stackNavReplacesTab}
             onChange={(e) => setStackNavReplacesTab(e.target.checked)}
+          />
+        </label>
+        <label
+          className="settings-row"
+          title="A PR picked from the review header's Related menu opens in the current review tab instead of a new one"
+        >
+          <span>Related PR navigation replaces the current tab</span>
+          <input
+            type="checkbox"
+            checked={relatedPrReplacesTab}
+            onChange={(e) => setRelatedPrReplacesTab(e.target.checked)}
           />
         </label>
         <label

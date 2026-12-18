@@ -89,6 +89,7 @@ import { PrMetaPanel, usePrMeta } from "./PrMetaPanel";
 import { ReviewSummaryRow } from "./ReviewSummaryRow";
 import { ReviewSwitcher } from "./ReviewSwitcher";
 import { StackNav } from "./StackNav";
+import { RelatedPrSelect } from "./RelatedPrSelect";
 import { actionFor } from "../lib/shortcuts";
 import { trackPane, trackShortcut, usePaneActivity } from "../lib/activity";
 import { ImportCommentsDialog } from "./ImportCommentsDialog";
@@ -2014,6 +2015,7 @@ function ReviewHeader({
               {isPr && owner && name && prNumber != null && (
                 <StackNav reviewId={review.id} owner={owner} name={name} number={prNumber} active={isActiveTab} />
               )}
+              {boardCard && <RelatedPrSelect reviewId={review.id} card={boardCard} />}
             </span>
           )}
         </div>
