@@ -18,7 +18,7 @@ import { useRefetchOnActivate } from "../lib/useRefetchOnActivate";
 import type { BoardCard as BoardCardT, BoardLane, BoardMetaKind, AgentSession } from "../lib/types";
 import {
   BoardCard,
-  canEnableAutoMerge,
+  type CardHandlers,
   cardIsUntagged,
   cardTags,
   ciStatus,
@@ -26,8 +26,6 @@ import {
   mergeFacets,
   prStatus,
   prStatusLabel,
-  rerunCiDisabledReason,
-  updateBranchDisabledReason,
 } from "./BoardCard";
 import { KebabMenu } from "./KebabMenu";
 import { RepoName } from "./RepoName";
@@ -38,6 +36,8 @@ import { BoardOverviewPane } from "./BoardOverviewPane";
 import { BoardMonitorPane } from "./BoardMonitorPane";
 import { Icon } from "./icons";
 import { SyncButton } from "./SyncButton";
+import { stackKey } from "../lib/boardList";
+import { batchItemsFor, runBoardBatch } from "../lib/boardBatch";
 
 const LANES: { key: BoardLane; label: string }[] = [
   { key: "backlog", label: "Backlog" },
@@ -440,6 +440,53 @@ export function BoardView() {
   const busy = track.isPending || discard.isPending || linkPr.isPending || unlink.isPending || metaAdd.isPending || metaDelete.isPending;
   const tags = tagsQuery.data ?? [];
 
+  const cardProps = (card: BoardCardT): CardHandlers => {
+    const reviewable = card.type === "pr" && card.lane !== "backlog";
+    return {
+      busy,
+      reviewBusy: openReview.isPending,
+      vscodeBusy: openVscode.isPending,
+      onOpenGh: () => api.openUrl(card.url).catch(onErr),
+      onOpenRepo: () => openCardRepo(card.repo),
+      onDiscard: () => discard.mutate(card.id),
+      onLinkPr: card.type === "issue" ? (reference) => linkPr.mutate({ issueId: card.id, reference }) : null,
+      onUnlink: card.type === "issue" ? (prId) => unlink.mutate({ issueId: card.id, prId }) : null,
+      onOpenReview: reviewable ? () => openReview.mutate(card.id) : null,
+      onOpenVscode: reviewable ? () => openVscode.mutate(card.id) : null,
+      terminal: reviewable
+        ? {
+            sessions: focusableByCard.get(card.id) ?? [],
+            busy: openShell.isPending || openAgent.isPending || focusSession.isPending,
+            onFocus: (id) => focusSession.mutate(id),
+            onOpenShell: () => openShell.mutate(card.id),
+            onOpenAgent: (harness) => openAgent.mutate({ cardId: card.id, harness }),
+          }
+        : card.type === "issue"
+          ? {
+              sessions: focusableByCard.get(card.id) ?? [],
+              busy: openIssueAgent.isPending || focusSession.isPending,
+              onFocus: (id) => focusSession.mutate(id),
+              onOpenAgent: (harness) => openIssueAgent.mutate({ cardId: card.id, harness }),
+            }
+          : null,
+      onAddMeta: (args) => metaAdd.mutate({ cardId: card.id, ...args }),
+      onDeleteMeta: (id) => metaDelete.mutate(id),
+      onFilterStack: stackKey(card) ? () => setStackFilter(stackKey(card)) : undefined,
+      prActions:
+        card.type === "pr"
+          ? {
+              busy: prActionCardId === card.id,
+              onSetAutoMerge: (enable) => prSetAutoMerge.mutate({ cardId: card.id, enable }),
+              onSquashMerge: () => prSquashMerge.mutate({ cardId: card.id }),
+              onSetDraft: (draft) => prSetDraft.mutate({ cardId: card.id, draft }),
+              onUpdateBranch: (rebase) => prUpdateBranch.mutate({ cardId: card.id, rebase }),
+              onRebaseStack: () => prRebaseStack.mutate({ cardId: card.id }),
+              onRerunCi: (failedOnly) => prRerunCi.mutate({ cardId: card.id, failedOnly }),
+            }
+          : null,
+    };
+  };
+
   const submitAdd = (e: React.FormEvent) => {
     e.preventDefault();
     const v = addValue.trim();
@@ -449,59 +496,17 @@ export function BoardView() {
   };
 
   const batchCards = filtered.filter((c) => c.type === "pr" && c.state === "open");
-  const ref = (c: BoardCardT) => `${c.repo}#${c.number}`;
-
   const runBatch = async (cards: BoardCardT[], fn: (c: BoardCardT) => Promise<unknown>, label: string) => {
-    if (cards.length === 0 || batchPending) return;
-    const ok = await confirmDialog({
-      title: label,
-      message: `${label} on ${cards.length} of ${batchCards.length} filtered PRs?\n\n${cards.map(ref).join("\n")}`,
-      confirmLabel: label,
-    });
-    if (!ok) return;
+    if (batchPending) return;
     setBatchPending(true);
-    const failures: string[] = [];
-    for (const c of cards) {
-      try {
-        await fn(c);
-      } catch (e) {
-        failures.push(`${ref(c)} — ${String(e)}`);
-      }
+    try {
+      await runBoardBatch(cards, fn, label, `filtered PRs`, batchCards.length);
+    } finally {
+      setBatchPending(false);
+      invalidate();
     }
-    setBatchPending(false);
-    invalidate();
-    const done = cards.length - failures.length;
-    if (failures.length === 0) toast.success(`${label}: ${done}/${cards.length}`);
-    else toast.error(`${label}: ${done}/${cards.length} · ${failures.length} failed:\n${failures.join("\n")}`);
   };
-
-  const batchItems = [
-    {
-      label: "Update branch",
-      cards: batchCards.filter((c) => updateBranchDisabledReason(c) == null),
-      fn: (c: BoardCardT) => api.boardPrUpdateBranch(c.id, false),
-    },
-    {
-      label: "Enable auto-merge",
-      cards: batchCards.filter(canEnableAutoMerge),
-      fn: (c: BoardCardT) => api.boardPrSetAutoMerge(c.id, true),
-    },
-    {
-      label: "Squash merge now",
-      cards: batchCards.filter(canEnableAutoMerge),
-      fn: (c: BoardCardT) => api.boardPrSquashMerge(c.id),
-    },
-    {
-      label: "Re-run failed jobs",
-      cards: batchCards.filter((c) => rerunCiDisabledReason(c) == null),
-      fn: (c: BoardCardT) => api.boardPrRerunCi(c.id, true),
-    },
-    {
-      label: "Re-run all jobs",
-      cards: batchCards.filter((c) => rerunCiDisabledReason(c) == null),
-      fn: (c: BoardCardT) => api.boardPrRerunCi(c.id, false),
-    },
-  ];
+  const batchItems = batchItemsFor(batchCards);
 
   const confirmArchive = async () => {
     if (
@@ -722,50 +727,7 @@ export function BoardView() {
                       card={card}
                       badgeCounted={badgeCards.has(card.id)}
                       tags={tags}
-                      busy={busy}
-                      reviewBusy={openReview.isPending}
-                      vscodeBusy={openVscode.isPending}
-                      onOpenGh={() => api.openUrl(card.url).catch(onErr)}
-                      onOpenRepo={() => openCardRepo(card.repo)}
-                      onDiscard={() => discard.mutate(card.id)}
-                      onLinkPr={card.type === "issue" ? (reference) => linkPr.mutate({ issueId: card.id, reference }) : null}
-                      onUnlink={card.type === "issue" ? (prId) => unlink.mutate({ issueId: card.id, prId }) : null}
-                      onOpenReview={card.type === "pr" && lane.key !== "backlog" ? () => openReview.mutate(card.id) : null}
-                      onOpenVscode={card.type === "pr" && lane.key !== "backlog" ? () => openVscode.mutate(card.id) : null}
-                      terminal={
-                        card.type === "pr" && lane.key !== "backlog"
-                          ? {
-                              sessions: focusableByCard.get(card.id) ?? [],
-                              busy: openShell.isPending || openAgent.isPending || focusSession.isPending,
-                              onFocus: (id) => focusSession.mutate(id),
-                              onOpenShell: () => openShell.mutate(card.id),
-                              onOpenAgent: (harness) => openAgent.mutate({ cardId: card.id, harness }),
-                            }
-                          : card.type === "issue"
-                            ? {
-                                sessions: focusableByCard.get(card.id) ?? [],
-                                busy: openIssueAgent.isPending || focusSession.isPending,
-                                onFocus: (id) => focusSession.mutate(id),
-                                onOpenAgent: (harness) => openIssueAgent.mutate({ cardId: card.id, harness }),
-                              }
-                            : null
-                      }
-                      onAddMeta={(args) => metaAdd.mutate({ cardId: card.id, ...args })}
-                      onDeleteMeta={(id) => metaDelete.mutate(id)}
-                      onFilterStack={stackKey(card) ? () => setStackFilter(stackKey(card)) : undefined}
-                      prActions={
-                        card.type === "pr"
-                          ? {
-                              busy: prActionCardId === card.id,
-                              onSetAutoMerge: (enable) => prSetAutoMerge.mutate({ cardId: card.id, enable }),
-                              onSquashMerge: () => prSquashMerge.mutate({ cardId: card.id }),
-                              onSetDraft: (draft) => prSetDraft.mutate({ cardId: card.id, draft }),
-                              onUpdateBranch: (rebase) => prUpdateBranch.mutate({ cardId: card.id, rebase }),
-                              onRebaseStack: () => prRebaseStack.mutate({ cardId: card.id }),
-                              onRerunCi: (failedOnly) => prRerunCi.mutate({ cardId: card.id, failedOnly }),
-                            }
-                          : null
-                      }
+                      {...cardProps(card)}
                     />
                   ))}
                 </div>
@@ -778,9 +740,4 @@ export function BoardView() {
       {showTrackDialog && <TrackPrDialog onClose={() => setShowTrackDialog(false)} />}
     </section>
   );
-}
-
-/** Stacks are scoped to a repo, so the repo is part of the key. */
-export function stackKey(c: BoardCardT): string | null {
-  return c.stack_number != null ? `${c.repo}#${c.stack_number}` : null;
 }

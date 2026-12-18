@@ -296,7 +296,7 @@ export interface TerminalAction {
   onOpenAgent: (harness?: string) => void;
 }
 
-function PrActionsMenu({
+export function PrActionsMenu({
   card,
   actions,
   terminal,
@@ -470,6 +470,97 @@ function PrActionsMenu({
   );
 }
 
+export function IssueActionsMenu({
+  card,
+  busy,
+  terminal,
+  onRoutines,
+  onDiscard,
+}: {
+  card: BoardCardT;
+  busy: boolean;
+  terminal: TerminalAction | null;
+  onRoutines: () => void;
+  onDiscard: (() => void) | null;
+}) {
+  const aiOff = useAiDisabledReason();
+  return (
+    <KebabMenu title="Issue actions" className="board-card-menu">
+      {(close) => (
+        <>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close();
+              copyCardUrl(card.url);
+            }}
+          >
+            Copy GitHub link
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              close();
+              copyCardLink(card);
+            }}
+          >
+            Copy card link
+          </button>
+          <button
+            role="menuitem"
+            disabled={aiOff != null}
+            title={aiOff ?? "Run a routine on this issue"}
+            onClick={() => {
+              close();
+              onRoutines();
+            }}
+          >
+            Routines…
+          </button>
+          {terminal && (
+            <button
+              role="menuitem"
+              disabled={terminal.busy}
+              title="Open Claude in the repository's main clone with this card's notes, files and plan, to refine the plan"
+              onClick={() => {
+                close();
+                terminal.onOpenAgent();
+              }}
+            >
+              Agent session
+            </button>
+          )}
+          {onDiscard && (
+            <>
+              <hr className="btn-split-menu-separator" />
+              <button
+                role="menuitem"
+                disabled={busy}
+                onClick={() => {
+                  close();
+                  onDiscard();
+                }}
+              >
+                Discard from board…
+              </button>
+            </>
+          )}
+        </>
+      )}
+    </KebabMenu>
+  );
+}
+
+export function confirmDiscardCard(card: BoardCardT): Promise<boolean> {
+  return confirmDialog({
+    title: "Discard card",
+    message: card.is_mine
+      ? `Discard your PR ${card.repo}#${card.number}? It stays off the board even while open. Re-track it from the Inbox archive or with "cr board track".`
+      : `Discard ${card.repo}#${card.number}? It moves to the Inbox archive, where you can re-track it.`,
+    confirmLabel: "Discard",
+  });
+}
+
 export function cardDeepLink(card: Pick<BoardCardT, "repo" | "number">): string {
   return `codereview://board/${card.repo}/${card.number}`;
 }
@@ -487,6 +578,8 @@ function copyCardUrl(url: string) {
     (e) => toast.error(`Could not copy link: ${String(e)}`),
   );
 }
+
+export type CardHandlers = Omit<Parameters<typeof BoardCard>[0], "card" | "badgeCounted" | "tags">;
 
 export function BoardCard({
   card,
@@ -533,7 +626,6 @@ export function BoardCard({
   const [linkInput, setLinkInput] = useState("");
   const [titleMenuOpen, setTitleMenuOpen] = useState(false);
   const [routinesOpen, setRoutinesOpen] = useState(false);
-  const aiOff = useAiDisabledReason();
   const activeRuns = useActiveRoutineRuns().get(cardContextKey(card));
   const showRoutineRun = useUIStore((s) => s.showRoutineRun);
   const showConversations = useUIStore((s) => s.showConversations);
@@ -591,18 +683,7 @@ export function BoardCard({
     : undefined;
 
   const discard = async () => {
-    if (!onDiscard) return;
-    if (
-      await confirmDialog({
-        title: "Discard card",
-        message: card.is_mine
-          ? `Discard your PR ${card.repo}#${card.number}? It stays off the board even while open. Re-track it from the Inbox archive or with "cr board track".`
-          : `Discard ${card.repo}#${card.number}? It moves to the Inbox archive, where you can re-track it.`,
-        confirmLabel: "Discard",
-      })
-    ) {
-      onDiscard();
-    }
+    if (onDiscard && (await confirmDiscardCard(card))) onDiscard();
   };
 
   const submitLink = (e: React.FormEvent) => {
@@ -660,69 +741,13 @@ export function BoardCard({
           />
         )}
         {card.type === "issue" && (
-          <KebabMenu title="Issue actions" className="board-card-menu">
-            {(close) => (
-              <>
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    close();
-                    copyCardUrl(card.url);
-                  }}
-                >
-                  Copy GitHub link
-                </button>
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    close();
-                    copyCardLink(card);
-                  }}
-                >
-                  Copy card link
-                </button>
-                <button
-                  role="menuitem"
-                  disabled={aiOff != null}
-                  title={aiOff ?? "Run a routine on this issue"}
-                  onClick={() => {
-                    close();
-                    setRoutinesOpen(true);
-                  }}
-                >
-                  Routines…
-                </button>
-                {terminal && (
-                  <button
-                    role="menuitem"
-                    disabled={terminal.busy}
-                    title="Open Claude in the repository's main clone with this card's notes, files and plan, to refine the plan"
-                    onClick={() => {
-                      close();
-                      terminal.onOpenAgent();
-                    }}
-                  >
-                    Agent session
-                  </button>
-                )}
-                {onDiscard && (
-                  <>
-                    <hr className="btn-split-menu-separator" />
-                    <button
-                      role="menuitem"
-                      disabled={busy}
-                      onClick={() => {
-                        close();
-                        discard();
-                      }}
-                    >
-                      Discard from board…
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-          </KebabMenu>
+          <IssueActionsMenu
+            card={card}
+            busy={busy}
+            terminal={terminal}
+            onRoutines={() => setRoutinesOpen(true)}
+            onDiscard={onDiscard ? discard : null}
+          />
         )}
       </div>
 
