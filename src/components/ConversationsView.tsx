@@ -15,6 +15,7 @@ import { FilterRail, MultiFilterList, RailSection } from "./RailFilters";
 import { DiscussionItem, DiscussionReply } from "./Discussion";
 import { RepoName } from "./RepoName";
 import { TagFilter } from "./TagFilter";
+import { conversationsFiltersText, usePublishWorkspaceView, type ConversationsViewState } from "../lib/workspaceChat";
 
 const PAGE = 100;
 const EPOCH = "1970-01-01T00:00:00Z";
@@ -52,6 +53,33 @@ export function ConversationsView() {
   const items = query.data?.items ?? [];
   const facets = query.data?.facets;
   const total = query.data?.total ?? 0;
+  const onHome = useUIStore((s) => s.activeTabId === "home" && s.homeRepoId == null);
+  const chatState: ConversationsViewState = { filters };
+  usePublishWorkspaceView(
+    "inbox_conversations",
+    onHome && query.data != null,
+    chatState,
+    conversationsFiltersText(chatState),
+    items.map((c) => {
+      const s = c.subject;
+      const at = c.path ? ` at ${c.path}${c.line != null ? `:${c.line}` : ""}` : "";
+      const facts = [
+        `${c.kind === "thread" ? "thread" : "comment"} id ${c.id}${at}`,
+        c.isResolved && "resolved",
+        `${c.commentCount} comment${c.commentCount === 1 ? "" : "s"}`,
+        c.lastAuthor && `last by @${c.lastAuthor}`,
+      ].filter(Boolean);
+      return {
+        key: `conv:${c.id}`,
+        kind: c.kind === "thread" ? ("thread" as const) : ("discussion" as const),
+        ref: `${s.owner}/${s.name}#${s.number}`,
+        title: s.title,
+        url: c.url,
+        detail: facts.join(", "),
+      };
+    }),
+    total,
+  );
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["conversations"] });
   const onErr = (e: unknown) => toast.error(String(e));

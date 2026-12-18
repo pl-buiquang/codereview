@@ -65,6 +65,7 @@ impl Prepared {
             env: self.env.clone(),
             extra_args: self.extra_args.clone(),
             usage_tag: self.usage_tag.clone(),
+            collect_skills: false,
         }
     }
 }

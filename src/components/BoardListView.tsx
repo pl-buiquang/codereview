@@ -8,6 +8,7 @@ import { BoardListCard } from "./BoardListCard";
 import { RepoName } from "./RepoName";
 import { SelectAllBox, SelectModeToggle } from "./SelectMode";
 import { Icon } from "./icons";
+import { useUIStore } from "../store";
 
 export function BoardListView({
   cards,
@@ -59,6 +60,20 @@ export function BoardListView({
     onSelectionChange(sel.active ? (selectionKey ? selectionKey.split(",") : []) : null);
   }, [sel.active, selectionKey]);
   useEffect(() => () => onSelectionChange(null), []);
+  const selectionRequest = useUIStore((s) => s.boardSelectionRequest);
+  const clearSelectionRequest = useUIStore((s) => s.clearBoardSelectionRequest);
+  useEffect(() => {
+    if (!selectionRequest) return;
+    clearSelectionRequest();
+    if (selectionRequest.ids == null) {
+      sel.setActive(false);
+      return;
+    }
+    sel.clear();
+    sel.setActive(true);
+    const known = new Set(allIds);
+    sel.setMany(selectionRequest.ids.filter((id) => known.has(id)), true);
+  }, [selectionRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let rowIndex = 0;
   return (

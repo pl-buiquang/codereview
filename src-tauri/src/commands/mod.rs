@@ -27,4 +27,5 @@ pub mod shadow_eval;
 pub mod stack_rebase;
 pub mod sync;
 pub mod theme;
+pub mod workspace_chat;
 pub mod worktree;

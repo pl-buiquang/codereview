@@ -55,6 +55,7 @@ impl Harness for Fake {
             output_tokens: 4,
             cost_usd: 0.5,
             session_id: None,
+            skills: Vec::new(),
         })
     }
     fn spawn(&self, run: StreamRun<'_>) -> AppResult<Child> {

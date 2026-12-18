@@ -41,6 +41,7 @@ const message = (role: "user" | "assistant", content: string): ChatMessage => ({
   input_tokens: null,
   output_tokens: null,
   cost_usd: null,
+  skills: [],
   created_at: "2026-01-01T00:00:00Z",
 });
 

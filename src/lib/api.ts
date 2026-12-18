@@ -11,6 +11,9 @@ import type {
   StackRebasePreview,
   StackRebaseResult,
   ChatWorktree,
+  WorkspaceChat,
+  WorkspaceChatScope,
+  WorkspaceSnapshot,
   DefinitionHit,
   WorktreeGcReport,
   BoardCard,
@@ -258,6 +261,30 @@ export const api = {
     invoke<ChatMessage[]>("chat_messages", { reviewId }),
   chatClear: (reviewId: number) =>
     invoke<void>("chat_clear", { reviewId }),
+  workspaceChatList: (scope: WorkspaceChatScope) =>
+    invoke<WorkspaceChat[]>("workspace_chat_list", { scope }),
+  workspaceChatCreate: (scope: WorkspaceChatScope, snapshot: WorkspaceSnapshot, workdir: string) =>
+    invoke<WorkspaceChat>("workspace_chat_create", { scope, snapshot, workdir: workdir || null }),
+  workspaceChatSend: (
+    chatId: number,
+    text: string,
+    profileId: number | null,
+    workdir: string,
+    snapshot: WorkspaceSnapshot | null = null,
+  ) =>
+    invoke<ChatTurnResult>("workspace_chat_send", {
+      chatId,
+      text,
+      profileId,
+      workdir: workdir || null,
+      snapshot,
+    }),
+  workspaceChatMessages: (chatId: number) =>
+    invoke<ChatMessage[]>("workspace_chat_messages", { chatId }),
+  workspaceChatDelete: (chatId: number) => invoke<void>("workspace_chat_delete", { chatId }),
+  workspaceChatProfileId: (chatId: number) =>
+    invoke<number | null>("workspace_chat_profile_id", { chatId }),
+  workspaceChatDefaultDir: () => invoke<string>("workspace_chat_default_dir"),
   chatWorktree: (reviewId: number) =>
     invoke<ChatWorktree | null>("chat_worktree", { reviewId }),
   ensureChatWorktree: (reviewId: number) =>

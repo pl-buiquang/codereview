@@ -173,6 +173,7 @@ pub struct ChatMessage {
     pub input_tokens: Option<i64>,
     pub output_tokens: Option<i64>,
     pub cost_usd: Option<f64>,
+    pub skills: Vec<String>,
     pub created_at: String,
 }
 
@@ -186,9 +187,19 @@ impl ChatMessage {
             input_tokens: row.get("input_tokens")?,
             output_tokens: row.get("output_tokens")?,
             cost_usd: row.get("cost_usd")?,
+            skills: skills_column(row.get("skills")?),
             created_at: row.get("created_at")?,
         })
     }
+}
+
+pub fn skills_column(raw: Option<String>) -> Vec<String> {
+    raw.and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn skills_value(skills: &[String]) -> Option<String> {
+    (!skills.is_empty()).then(|| serde_json::to_string(skills).unwrap_or_default())
 }
 
 #[derive(Debug, Serialize, Deserialize)]

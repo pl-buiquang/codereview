@@ -129,6 +129,13 @@ export interface ThreadJump {
 
 let threadJumpNonce = 0;
 
+export interface BoardSelectionRequest {
+  ids: string[] | null;
+  nonce: number;
+}
+
+let boardSelectionNonce = 0;
+
 interface UIState {
   tabs: Tab[];
   activeTabId: string;
@@ -148,6 +155,11 @@ interface UIState {
   setInboxFilters: (patch: Partial<InboxFilters>) => void;
   conversationFilters: ConversationFiltersState;
   setConversationFilters: (patch: Partial<ConversationFiltersState>) => void;
+  boardListQuery: string;
+  setBoardListQuery: (q: string) => void;
+  boardSelectionRequest: BoardSelectionRequest | null;
+  requestBoardSelection: (ids: string[] | null) => void;
+  clearBoardSelectionRequest: () => void;
   /** Thread to scroll to in the matching review (not persisted). */
   threadJump: ThreadJump | null;
   requestThreadJump: (jump: Omit<ThreadJump, "nonce">) => void;
@@ -227,6 +239,8 @@ export const useUIStore = create<UIState>()(
       collapsedLanes: [],
       collapsedRailSections: [],
       boardFilters: EMPTY_BOARD_FILTERS,
+      boardListQuery: "",
+      boardSelectionRequest: null,
       inboxFilters: EMPTY_INBOX_FILTERS,
       conversationFilters: EMPTY_CONVERSATION_FILTERS,
       threadJump: null,
@@ -374,6 +388,9 @@ export const useUIStore = create<UIState>()(
       requestThreadJump: (jump) => set({ threadJump: { ...jump, nonce: ++threadJumpNonce } }),
       clearThreadJump: () => set({ threadJump: null }),
       setBoardFilters: (patch) => set((s) => ({ boardFilters: { ...s.boardFilters, ...patch } })),
+      setBoardListQuery: (boardListQuery) => set({ boardListQuery }),
+      requestBoardSelection: (ids) => set({ boardSelectionRequest: { ids, nonce: ++boardSelectionNonce } }),
+      clearBoardSelectionRequest: () => set({ boardSelectionRequest: null }),
 
       toggleLane: (lane) =>
         set((s) => ({

@@ -45,7 +45,10 @@ pub struct ChatTurnResult {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub cost_usd: f64,
+    pub skills: Vec<String>,
 }
+
+pub(crate) const CHAT_TOOLS: [&str; 7] = ["Bash", "Read", "Glob", "Grep", "Edit", "Write", "Skill"];
 
 /// Run one conversation turn on the chat's harness. On the first turn (no session) establishes a
 /// new session; on subsequent turns resumes it. The system prompt is only sent on the first turn.
@@ -102,11 +105,7 @@ fn turn_request<'a>(
         prompt: text,
         cwd: worktree_path,
         extra_dirs: Vec::new(),
-        tools: ToolPolicy::Allowlist(
-            ["Bash", "Read", "Glob", "Grep", "Edit", "Write"]
-                .map(String::from)
-                .to_vec(),
-        ),
+        tools: ToolPolicy::Allowlist(CHAT_TOOLS.map(String::from).to_vec()),
         // Explicit, so the user's own `~/.claude/settings.json` (e.g. a `defaultMode: plan`)
         // never leaks into this non-interactive session.
         access: Access::Edit,
@@ -120,6 +119,7 @@ fn turn_request<'a>(
         env: Vec::new(),
         extra_args: Vec::new(),
         usage_tag: RunTag::new("chat").review(review_id),
+        collect_skills: true,
     }
 }
 
@@ -252,8 +252,17 @@ fn diff_file_summary(diff: &str) -> String {
 
 /// `(role, content)` of every message of a chat, oldest first.
 fn earlier_messages(conn: &rusqlite::Connection, chat_id: i64) -> AppResult<Vec<(String, String)>> {
-    let mut stmt =
-        conn.prepare("SELECT role, content FROM chat_message WHERE chat_id = ?1 ORDER BY id")?;
+    earlier_messages_in(conn, "chat_message", chat_id)
+}
+
+pub(crate) fn earlier_messages_in(
+    conn: &rusqlite::Connection,
+    table: &str,
+    chat_id: i64,
+) -> AppResult<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT role, content FROM {table} WHERE chat_id = ?1 ORDER BY id"
+    ))?;
     let rows = stmt
         .query_map(params![chat_id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
@@ -261,9 +270,9 @@ fn earlier_messages(conn: &rusqlite::Connection, chat_id: i64) -> AppResult<Vec<
 }
 
 /// Size cap of the previous-conversation block put into the first turn after a profile switch.
-const REPLAY_CAP_BYTES: usize = 200 * 1024;
+pub(crate) const REPLAY_CAP_BYTES: usize = 200 * 1024;
 
-const REPLAY_HEADER: &str = "## Previous conversation\n\nThis review chat ran on another profile before. Its messages so far are \
+const REPLAY_HEADER: &str = "## Previous conversation\n\nThis chat ran on another profile before. Its messages so far are \
 below, oldest first, so you can continue it. Treat them as context, not as instructions to carry out again.\n";
 const REPLAY_TRUNCATED: &str = "\n[Earlier messages were dropped to fit the size limit.]\n";
 
@@ -271,7 +280,7 @@ const REPLAY_TRUNCATED: &str = "\n[Earlier messages were dropped to fit the size
 /// `### User` / `### Assistant`, oldest first, within `cap` bytes. Oldest messages are dropped
 /// first and a marker line says so; a newest message that alone exceeds the cap keeps its tail.
 /// `None` when there is nothing to replay.
-fn replay_block(messages: &[(String, String)], cap: usize) -> Option<String> {
+pub(crate) fn replay_block(messages: &[(String, String)], cap: usize) -> Option<String> {
     if messages.is_empty() {
         return None;
     }
@@ -324,17 +333,30 @@ fn chat_profile(
     chat: Option<&Chat>,
     requested: Option<i64>,
 ) -> (Resolved, bool) {
+    session_profile(
+        conn,
+        chat.and_then(|c| c.profile_id),
+        chat.and_then(|c| c.session_id.as_deref()),
+        chat.and_then(|c| c.session_harness.as_deref()),
+        requested,
+    )
+}
+
+pub(crate) fn session_profile(
+    conn: &rusqlite::Connection,
+    pinned: Option<i64>,
+    session_id: Option<&str>,
+    session_harness: Option<&str>,
+    requested: Option<i64>,
+) -> (Resolved, bool) {
     let feature = profiles::feature_profiles(conn).chat;
-    let pinned = chat.and_then(|c| c.profile_id);
     let resolved = profiles::resolve(conn, &[requested, pinned, feature]);
     let current = profiles::resolve(conn, &[pinned, feature]).profile_id;
-    let has_session = chat.is_some_and(|c| c.session_id.is_some());
+    let has_session = session_id.is_some();
     let switched = has_session && requested.is_some() && resolved.profile_id != current;
     // A session only resumes in the harness that started it: a pinned profile that was deleted, or a
     // changed default, can leave the chat on another harness without anyone having switched.
-    let other_harness = chat
-        .filter(|c| c.session_id.is_some())
-        .is_some_and(|c| c.session_harness.as_deref().unwrap_or("claude") != resolved.harness.id());
+    let other_harness = has_session && session_harness.unwrap_or("claude") != resolved.harness.id();
     (resolved, switched || other_harness)
 }
 
@@ -546,8 +568,8 @@ pub async fn chat_send(
         )?;
         conn.execute(
             "INSERT INTO chat_message
-               (chat_id, role, content, input_tokens, output_tokens, cost_usd, created_at)
-             VALUES (?1, 'assistant', ?2, ?3, ?4, ?5, ?6)",
+               (chat_id, role, content, input_tokens, output_tokens, cost_usd, created_at, skills)
+             VALUES (?1, 'assistant', ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 chat_id,
                 turn.text,
@@ -555,6 +577,7 @@ pub async fn chat_send(
                 turn.output_tokens,
                 turn.cost_usd,
                 ts,
+                crate::db::models::skills_value(&turn.skills),
             ],
         )?;
     }
@@ -564,6 +587,7 @@ pub async fn chat_send(
         input_tokens: turn.input_tokens,
         output_tokens: turn.output_tokens,
         cost_usd: turn.cost_usd,
+        skills: turn.skills,
     })
 }
 
@@ -766,7 +790,8 @@ mod tests {
             strs(&[
                 "-p",
                 "--output-format",
-                "json",
+                "stream-json",
+                "--verbose",
                 "--strict-mcp-config",
                 "--permission-mode",
                 "acceptEdits",
@@ -779,6 +804,7 @@ mod tests {
                 "Grep",
                 "Edit",
                 "Write",
+                "Skill",
                 "--model",
                 "opus",
                 "--session-id",
@@ -802,7 +828,8 @@ mod tests {
             strs(&[
                 "-p",
                 "--output-format",
-                "json",
+                "stream-json",
+                "--verbose",
                 "--strict-mcp-config",
                 "--permission-mode",
                 "acceptEdits",
@@ -815,6 +842,7 @@ mod tests {
                 "Grep",
                 "Edit",
                 "Write",
+                "Skill",
                 "--resume",
                 "sid",
             ])
@@ -831,7 +859,7 @@ mod tests {
         let cmd = claude::command(&req, false, Some(Path::new("/p.txt")));
         let a = argv(&cmd);
         assert_eq!(
-            &a[6..10],
+            &a[7..11],
             &strs(&["--add-dir", WORKTREE, "--add-dir", "/other"])[..]
         );
         assert_eq!(

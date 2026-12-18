@@ -319,6 +319,7 @@ export interface ChatMessage {
   input_tokens: number | null;
   output_tokens: number | null;
   cost_usd: number | null;
+  skills: string[];
   created_at: string;
 }
 
@@ -327,6 +328,39 @@ export interface ChatTurnResult {
   input_tokens: number;
   output_tokens: number;
   cost_usd: number;
+  skills: string[];
+}
+
+export type WorkspaceChatScope = "board" | "inbox_new" | "inbox_conversations";
+
+export interface SnapshotRef {
+  key: string;
+  kind: "pr" | "issue" | "thread" | "discussion";
+  ref: string;
+  title: string;
+  url: string;
+  selected?: boolean;
+  detail?: string | null;
+}
+
+export interface WorkspaceSnapshot {
+  state: Record<string, unknown>;
+  filtersText: string;
+  refs: SnapshotRef[];
+  total: number;
+  hash: string;
+}
+
+export interface WorkspaceChat {
+  id: number;
+  scope: WorkspaceChatScope;
+  title: string | null;
+  snapshot: WorkspaceSnapshot;
+  snapshot_hash: string;
+  item_count: number;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface PrSummary {

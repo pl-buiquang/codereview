@@ -466,6 +466,7 @@ fn oneshot_blocking(s: &Shared, req: OneShotRequest) -> Result<OneShotResponse, 
             env: Vec::new(),
             extra_args: Vec::new(),
             usage_tag: RunTag::new("remote_oneshot").harness(h.id()),
+            collect_skills: false,
         };
         Ok(match h.one_shot(&one) {
             Ok(t) => OneShotResponse {
@@ -807,6 +808,7 @@ mod tests {
                 output_tokens: 4,
                 cost_usd: 0.5,
                 session_id: None,
+                skills: Vec::new(),
             })
         }
         fn spawn(&self, run: StreamRun<'_>) -> AppResult<Child> {

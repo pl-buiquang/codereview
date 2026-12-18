@@ -41,6 +41,8 @@ import { LANES, STATUS_ORDER, matchesQuery, stackKey } from "../lib/boardList";
 import { BoardListView } from "./BoardListView";
 import { BatchRoutineModal } from "./routines/BatchRoutineModal";
 import { batchItemsFor, runBoardBatch } from "../lib/boardBatch";
+import { boardFiltersText, usePublishWorkspaceView, type BoardViewState } from "../lib/workspaceChat";
+import { WorkspaceChatButton, WorkspaceChatDrawer } from "./WorkspaceChatDrawer";
 
 const CI_ORDER: Record<string, number> = {
   failure: 0,
@@ -96,7 +98,8 @@ export function BoardView() {
   const viewMode = useSettingsStore((s) => s.boardViewMode);
   const setViewMode = useSettingsStore((s) => s.setBoardViewMode);
   const listIncludeDone = useSettingsStore((s) => s.boardListIncludeDone);
-  const [listQuery, setListQuery] = useState("");
+  const listQuery = useUIStore((s) => s.boardListQuery);
+  const setListQuery = useUIStore((s) => s.setBoardListQuery);
   const [listSelectedIds, setListSelectedIds] = useState<string[] | null>(null);
   const [batchRoutineCards, setBatchRoutineCards] = useState<BoardCardT[] | null>(null);
   const aiOff = useAiDisabledReason();
@@ -401,6 +404,28 @@ export function BoardView() {
   const listScope = listSelecting ? "selected cards" : "listed cards";
   const visibleIdList = [...visibleIds];
   useSyncScope("board", onHome, visibleIdList);
+  const chatState: BoardViewState = {
+    filters,
+    query: viewMode === "list" ? listQuery : "",
+    viewMode,
+    includeDone: listIncludeDone,
+    selectedIds: viewMode === "list" && listSelecting ? [...listSelectedSet].sort() : null,
+  };
+  usePublishWorkspaceView(
+    "board",
+    onHome,
+    chatState,
+    boardFiltersText(chatState, listSelecting ? listSelectedSet.size : 0),
+    listCards.map((c) => ({
+      key: `${c.type}:${c.repo}#${c.number}`,
+      kind: c.type,
+      ref: `${c.repo}#${c.number}`,
+      title: c.title,
+      url: c.url,
+      selected: listSelecting && listSelectedSet.has(c.id),
+      detail: c.lane ? `lane: ${c.lane}` : null,
+    })),
+  );
 
   // Each facet counts cards matching every other active filter, so its own options stay comparable.
   const facetCounts = (skip: "repo" | "author" | "status" | "ci" | "merge" | "stack" | "tags", keysOf: (c: BoardCardT) => (string | null | undefined)[]) => {
@@ -654,6 +679,7 @@ export function BoardView() {
               <Icon name="plus" size={13} /> Track
             </button>
             <SyncButton scope="board" sync={sync} visibleIds={visibleIdList} statusOnly />
+            <WorkspaceChatButton page="board" scope="board" />
           </div>
           {lastRefresh && <span className="cr-sub">synced {timeAgo(lastRefresh)}</span>}
         </div>
@@ -816,6 +842,7 @@ export function BoardView() {
 
       {showTrackDialog && <TrackPrDialog onClose={() => setShowTrackDialog(false)} />}
       {batchRoutineCards && <BatchRoutineModal cards={batchRoutineCards} onClose={() => setBatchRoutineCards(null)} />}
+      <WorkspaceChatDrawer page="board" scope="board" />
     </section>
   );
 }

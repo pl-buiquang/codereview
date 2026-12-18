@@ -122,6 +122,7 @@ fn fork_request<'a>(
         env: vec![("CLAUDE_SUMMARY_RUNNING".into(), "1".into())],
         extra_args: Vec::new(),
         usage_tag: session_tag("fork", session).harness(harness),
+        collect_skills: false,
     }
 }
 
@@ -160,6 +161,7 @@ fn extract_request<'a>(
         env: vec![("CLAUDE_SUMMARY_RUNNING".into(), "1".into())],
         extra_args: Vec::new(),
         usage_tag: session_tag("extract", session).harness(harness),
+        collect_skills: false,
     }
 }
 

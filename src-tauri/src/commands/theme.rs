@@ -53,6 +53,7 @@ fn suggest_request<'a>(
             .variant(scope)
             .label(inspiration.to_string())
             .harness(harness),
+        collect_skills: false,
     }
 }
 

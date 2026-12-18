@@ -127,6 +127,7 @@ pub struct OneShot<'a> {
     pub extra_args: Vec<String>,
     /// What this run is for; recorded in the usage log.
     pub usage_tag: RunTag,
+    pub collect_skills: bool,
 }
 
 /// A detached streaming run for the routine engine. `spawn` leaves the child's stdin piped (the
@@ -277,6 +278,40 @@ pub struct TurnResult {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub cost_usd: f64,
+    pub skills: Vec<String>,
+}
+
+pub fn skills_from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in events {
+        let Event::ToolCall { name, input, .. } = e else {
+            continue;
+        };
+        let named = if name.eq_ignore_ascii_case("skill") {
+            ["skill", "name", "command"]
+                .iter()
+                .find_map(|k| input.get(*k).and_then(Value::as_str))
+                .map(|s| s.trim().trim_start_matches('/').to_string())
+        } else {
+            None
+        };
+        let found = named.or_else(|| skill_md_name(&input.to_string()));
+        if let Some(skill) = found.filter(|s| !s.is_empty()) {
+            if !out.contains(&skill) {
+                out.push(skill);
+            }
+        }
+    }
+    out
+}
+
+fn skill_md_name(text: &str) -> Option<String> {
+    let end = text.find("/SKILL.md")?;
+    let dir = &text[..end];
+    let start = dir.rfind(['/', '\\', ' ', '"', '\''])? + 1;
+    let name = &dir[start..];
+    let parent = &dir[..start.saturating_sub(1)];
+    (parent.ends_with("skills") || parent.contains("/skills/")).then(|| name.to_string())
 }
 
 /// Options of an interactive (TUI) session.
@@ -568,6 +603,35 @@ fn access_label(access: &Access) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn call(name: &str, input: Value) -> Event {
+        Event::ToolCall {
+            id: String::new(),
+            name: name.into(),
+            input,
+        }
+    }
+
+    #[test]
+    fn skills_come_from_skill_calls_and_skill_md_reads_in_first_use_order() {
+        use serde_json::json;
+        let events = [
+            Event::Text("hi".into()),
+            call("skill", json!({ "name": "grilling" })),
+            call(
+                "command",
+                json!({ "command": "cat /h/.codex/skills/.system/pr-review/SKILL.md" }),
+            ),
+            call("Skill", json!({ "skill": "/my-voice" })),
+            call("command", json!({ "command": "cat docs/SKILL.md" })),
+            call("Read", json!({ "file_path": "/h/notes/README.md" })),
+            call("skill", json!({ "name": "grilling" })),
+        ];
+        assert_eq!(
+            skills_from_events(&events),
+            vec!["grilling", "pr-review", "my-voice"]
+        );
+    }
 
     #[test]
     fn harness_for_is_claude_code() {

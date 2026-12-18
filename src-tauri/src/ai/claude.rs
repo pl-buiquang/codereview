@@ -304,10 +304,11 @@ pub(crate) fn command(req: &OneShot<'_>, stream: bool, prompt_path: Option<&Path
         }
         return cmd;
     }
+    let stream_out = stream || req.collect_skills;
     cmd.arg("-p")
         .arg("--output-format")
-        .arg(if stream { "stream-json" } else { "json" });
-    if stream {
+        .arg(if stream_out { "stream-json" } else { "json" });
+    if stream_out {
         cmd.arg("--verbose");
     }
     // --strict-mcp-config: don't load MCP servers (they add latency/noise).
@@ -489,7 +490,8 @@ fn interpret(
     // Even on non-zero exit, claude may have written a JSON envelope with a
     // human-readable `result` — parse it first for a clean error message.
     let raw = String::from_utf8_lossy(stdout);
-    let parsed = serde_json::from_str::<ClaudeEnvelope>(&raw);
+    let (envelope_raw, skills) = split_stream(&raw);
+    let parsed = serde_json::from_str::<ClaudeEnvelope>(envelope_raw);
     let usage = parsed
         .as_ref()
         .map(ClaudeEnvelope::run_usage)
@@ -545,8 +547,29 @@ fn interpret(
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
         cost_usd: usage.cost_usd,
+        skills,
     };
     (Ok(turn), usage)
+}
+
+fn split_stream(raw: &str) -> (&str, Vec<String>) {
+    if serde_json::from_str::<Value>(raw).is_ok() {
+        return (raw, Vec::new());
+    }
+    let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+    let events: Vec<Event> = lines.iter().flat_map(|l| ClaudeCode.normalize(l)).collect();
+    let result = lines
+        .iter()
+        .rev()
+        .find(|l| {
+            serde_json::from_str::<Value>(l)
+                .ok()
+                .and_then(|v| v.get("type").and_then(Value::as_str).map(|t| t == "result"))
+                .unwrap_or(false)
+        })
+        .copied()
+        .unwrap_or("");
+    (result, super::skills_from_events(&events))
 }
 
 /// JSON envelope returned by `claude -p --output-format json`, and the shape of the final
@@ -627,6 +650,40 @@ mod tests {
         "usage":{"input_tokens":3,"output_tokens":4,"cache_read_input_tokens":5,"cache_creation_input_tokens":6},
         "modelUsage":{"opus":{"inputTokens":2,"outputTokens":3,"cacheReadInputTokens":5,"cacheCreationInputTokens":6,"costUSD":1.4},
                       "haiku":{"inputTokens":1,"outputTokens":1,"costUSD":0.1}}}"#;
+
+    #[test]
+    fn a_stream_output_yields_the_result_and_the_skills_used() {
+        let stream = [
+            r#"{"type":"system","subtype":"init"}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Skill","input":{"skill":"my-voice"}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/h/.claude/skills/pr/SKILL.md"}}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t3","name":"Skill","input":{"skill":"my-voice"}}]}}"#,
+            r#"{"type":"result","is_error":false,"result":"done","total_cost_usd":0.2,"usage":{"input_tokens":1,"output_tokens":2}}"#,
+        ]
+        .join("\n");
+        let turn = interpret(stream.as_bytes(), "", true, 0).0.unwrap();
+        assert_eq!(turn.text, "done");
+        assert_eq!(turn.output_tokens, 2);
+        assert_eq!(turn.skills, vec!["my-voice", "pr"]);
+    }
+
+    #[test]
+    fn a_stream_error_result_is_an_error() {
+        let stream =
+            "{\"type\":\"system\"}\n{\"type\":\"result\",\"is_error\":true,\"result\":\"boom\"}";
+        let err = interpret(stream.as_bytes(), "", false, 1).0.unwrap_err();
+        assert!(err.to_string().contains("boom"));
+    }
+
+    #[test]
+    fn the_json_envelope_reports_no_skills() {
+        assert!(interpret(OK.as_bytes(), "", true, 0)
+            .0
+            .unwrap()
+            .skills
+            .is_empty());
+    }
 
     #[test]
     fn success_reports_text_and_per_model_usage() {
@@ -853,6 +910,7 @@ mod tests {
             env: Vec::new(),
             extra_args: Vec::new(),
             usage_tag: RunTag::new("t"),
+            collect_skills: false,
         };
         let file = || std::fs::File::create(dir.join("codereview_spawn_test.out")).unwrap();
         let run = StreamRun {

@@ -179,6 +179,8 @@ type PersistedSettings = Pick<
   | "opencodeModelProviders"
   | "sessionSummaryDir"
   | "sessionSummaryFork"
+  | "workspaceChatDir"
+  | "workspaceChatMaxItems"
   | "shortcutOverrides"
 >;
 
@@ -233,6 +235,8 @@ const DEFAULTS: PersistedSettings = {
   opencodeModelProviders: "",
   sessionSummaryDir: "",
   sessionSummaryFork: false,
+  workspaceChatDir: "",
+  workspaceChatMaxItems: 50,
   shortcutOverrides: {},
 };
 
@@ -285,6 +289,8 @@ interface SettingsState {
    *  imported them into profiles (`useImportLegacyAiModels`). Null once done, and on fresh installs. */
   legacyAiModels: LegacyAiModels | null;
   boardOverviewOpen: boolean;
+  workspaceChatDir: string;
+  workspaceChatMaxItems: number;
   boardViewMode: BoardViewMode;
   boardListSort: BoardListSort;
   boardListGroup: BoardListGroup;
@@ -366,6 +372,8 @@ interface SettingsState {
   setSessionSummaryFork: (on: boolean) => void;
   setBoardOverviewOpen: (open: boolean) => void;
   setBoardViewMode: (mode: BoardViewMode) => void;
+  setWorkspaceChatDir: (dir: string) => void;
+  setWorkspaceChatMaxItems: (n: number) => void;
   setBoardListSort: (sort: BoardListSort) => void;
   setBoardListGroup: (group: BoardListGroup) => void;
   setBoardListIncludeDone: (on: boolean) => void;
@@ -485,6 +493,8 @@ export const useSettingsStore = create<SettingsState>()(
       setSessionSummaryFork: (sessionSummaryFork) => set({ sessionSummaryFork }),
       setBoardOverviewOpen: (boardOverviewOpen) => set({ boardOverviewOpen }),
       setBoardViewMode: (boardViewMode) => set({ boardViewMode }),
+      setWorkspaceChatDir: (workspaceChatDir) => set({ workspaceChatDir }),
+      setWorkspaceChatMaxItems: (workspaceChatMaxItems) => set({ workspaceChatMaxItems }),
       setBoardListSort: (boardListSort) => set({ boardListSort }),
       setBoardListGroup: (boardListGroup) => set({ boardListGroup }),
       setBoardListIncludeDone: (boardListIncludeDone) => set({ boardListIncludeDone }),

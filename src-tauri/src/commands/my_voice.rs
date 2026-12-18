@@ -100,6 +100,7 @@ fn request<'a>(
         env: Vec::new(),
         extra_args: Vec::new(),
         usage_tag: RunTag::new("my_voice").review(review_id).harness("claude"),
+        collect_skills: false,
     }
 }
 

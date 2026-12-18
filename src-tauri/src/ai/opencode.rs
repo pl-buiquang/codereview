@@ -515,8 +515,14 @@ pub(crate) fn interpret(
     let h = OpenCode;
     let mut acc = RunAcc::default();
     let mut fin: Option<FinalResult> = None;
+    let mut skills: Vec<String> = Vec::new();
     for line in stdout.lines().filter(|l| !l.trim().is_empty()) {
         let events = h.normalize(line);
+        for s in super::skills_from_events(&events) {
+            if !skills.contains(&s) {
+                skills.push(s);
+            }
+        }
         acc.push(&h, line, &events);
         if let Some(f) = events.iter().find_map(Event::as_final) {
             fin = Some(acc.complete(f));
@@ -541,6 +547,7 @@ pub(crate) fn interpret(
         input_tokens: fin.usage.input_tokens,
         output_tokens: fin.usage.output_tokens,
         cost_usd: fin.usage.cost_usd,
+        skills,
     };
     (Ok(turn), fin.usage)
 }
@@ -1001,6 +1008,7 @@ mod tests {
             env: Vec::new(),
             extra_args: Vec::new(),
             usage_tag: RunTag::new("chat"),
+            collect_skills: false,
         }
     }
 

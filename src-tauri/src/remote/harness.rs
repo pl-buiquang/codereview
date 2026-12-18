@@ -250,6 +250,7 @@ impl Harness for RemoteHarness {
                     input_tokens: usage.input_tokens,
                     output_tokens: usage.output_tokens,
                     cost_usd: usage.cost_usd,
+                    skills: Vec::new(),
                 })
             }
         }
@@ -307,6 +308,7 @@ mod tests {
             env: vec![("X".into(), "1".into())],
             extra_args: Vec::new(),
             usage_tag: RunTag::new("theme_suggest"),
+            collect_skills: false,
         }
     }
 
@@ -439,6 +441,7 @@ mod server_tests {
             env: Vec::new(),
             extra_args: Vec::new(),
             usage_tag: RunTag::new("theme_suggest"),
+            collect_skills: false,
         }
     }
 

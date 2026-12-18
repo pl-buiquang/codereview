@@ -17,6 +17,9 @@ import { QuickViewPane } from "./QuickViewPane";
 import { RepoName } from "./RepoName";
 import { Icon, type IconName } from "./icons";
 import { SyncButton } from "./SyncButton";
+import { inboxFiltersText, usePublishWorkspaceView, type InboxViewState } from "../lib/workspaceChat";
+import { WorkspaceChatButton, WorkspaceChatDrawer } from "./WorkspaceChatDrawer";
+import type { WorkspaceChatScope } from "../lib/types";
 
 type TabKey = "new" | "archive" | "conversations";
 
@@ -310,6 +313,23 @@ export function InboxView() {
 
   const visibleIds = items.map((i) => i.id);
   useSyncScope("inbox", onHome, visibleIds);
+  const chatScope: WorkspaceChatScope | null =
+    active === "new" ? "inbox_new" : active === "conversations" ? "inbox_conversations" : null;
+  const chatState: InboxViewState = { filters: { ...filters, bucket: null, cause: null } };
+  usePublishWorkspaceView(
+    "inbox_new",
+    onHome && active === "new",
+    chatState,
+    inboxFiltersText(chatState),
+    items.map((i) => ({
+      key: `${i.type}:${i.repo}#${i.number}`,
+      kind: i.type,
+      ref: `${i.repo}#${i.number}`,
+      title: i.title,
+      url: i.url,
+      detail: [...new Set(i.reasons.map((r) => r.reason))].join(", ") || null,
+    })),
+  );
 
   const busy = archive.isPending || forget.isPending || restore.isPending || markViewed.isPending || markUnread.isPending || openPr.isPending || track.isPending;
   const lastRefresh = metaQuery.data?.lastRefreshAt;
@@ -332,6 +352,7 @@ export function InboxView() {
         <div className="inbox-head-actions">
           <div className="inbox-head-buttons">
             <SyncButton scope="inbox" sync={sync} visibleIds={visibleIds} />
+            <WorkspaceChatButton page="inbox" scope={chatScope} />
           </div>
           {lastRefresh && <span className="cr-sub">synced {timeAgo(lastRefresh)}</span>}
         </div>
@@ -482,6 +503,7 @@ export function InboxView() {
           onApproveAndMerge={(on) => quickApprove(quickItem, true, on)}
         />
       )}
+      <WorkspaceChatDrawer page="inbox" scope={chatScope} />
     </section>
   );
 }

@@ -76,6 +76,11 @@ export function AiSection() {
   const opencodeProviders = useSettingsStore((s) => s.opencodeModelProviders);
   const setOpencodeProviders = useSettingsStore((s) => s.setOpencodeModelProviders);
   const prompts = useQuery({ queryKey: ["prompts"], queryFn: api.promptsList });
+  const chatDir = useSettingsStore((s) => s.workspaceChatDir);
+  const setChatDir = useSettingsStore((s) => s.setWorkspaceChatDir);
+  const chatMax = useSettingsStore((s) => s.workspaceChatMaxItems);
+  const setChatMax = useSettingsStore((s) => s.setWorkspaceChatMaxItems);
+  const defaultChatDir = useQuery({ queryKey: ["workspace-chat-default-dir"], queryFn: api.workspaceChatDefaultDir });
 
   return (
     <div className="settings-section-narrow ai-settings">
@@ -103,6 +108,38 @@ export function AiSection() {
       <AiProfilesSection />
 
       <ShadowEvalSection />
+
+      <section className="settings-group">
+        <h3>Board and Inbox chats</h3>
+        <label className="settings-row">
+          <span>Work directory</span>
+          <input
+            className="input"
+            placeholder={defaultChatDir.data ?? "app data directory/chat"}
+            value={chatDir}
+            onChange={(e) => setChatDir(e.target.value)}
+          />
+        </label>
+        <label className="settings-row">
+          <span>Max items in a chat</span>
+          <input
+            className="input"
+            type="number"
+            min={1}
+            max={500}
+            value={chatMax}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) setChatMax(Math.max(1, Math.min(500, Math.round(n))));
+            }}
+          />
+        </label>
+        <span className="settings-hint muted">
+          Every Board and Inbox chat runs in this directory (created on first use; empty uses the app data directory).
+          A chat starts on the references of the items in view, so a view with more items than the limit must be
+          filtered first.
+        </span>
+      </section>
 
       <section className="settings-group">
         <h3>opencode models</h3>
