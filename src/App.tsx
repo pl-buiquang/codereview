@@ -75,6 +75,19 @@ function switchTab(dir: -1 | 1) {
   setActiveTab(tabs[(i + dir + tabs.length) % tabs.length].id);
 }
 
+async function reopenClosedTab() {
+  const ui = useUIStore.getState();
+  for (let tab = ui.popClosedTab(); tab; tab = ui.popClosedTab()) {
+    if (tab.kind === "settings") return ui.openSettingsTab();
+    if (tab.kind !== "review" || tab.reviewId == null) continue;
+    const exists = await api.getReview(tab.reviewId).then(
+      () => true,
+      () => false,
+    );
+    if (exists) return ui.openReview(tab.reviewId, tab.repoId);
+  }
+}
+
 function runGlobalAction(action: string) {
   const ui = useUIStore.getState();
   if (action in GO_SECTIONS) return ui.setHomeSection(GO_SECTIONS[action]);
@@ -91,6 +104,8 @@ function runGlobalAction(action: string) {
       return goForward();
     case "openSettings":
       return ui.openSettingsTab();
+    case "reopenTab":
+      return void reopenClosedTab();
   }
 }
 

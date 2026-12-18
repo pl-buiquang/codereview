@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { EMPTY_BOARD_FILTERS, EMPTY_INBOX_FILTERS, migratePersisted, upgradeFilters, useUIStore } from "./store";
+import { CLOSED_TABS_CAP, EMPTY_BOARD_FILTERS, EMPTY_INBOX_FILTERS, migratePersisted, upgradeFilters, useUIStore } from "./store";
 
 const reset = () =>
   useUIStore.setState({
@@ -9,6 +9,7 @@ const reset = () =>
     homeRepoId: null,
     openRepoIds: [],
     sidebarCollapsed: false,
+    closedTabs: [],
   });
 
 describe("useUIStore", () => {
@@ -206,6 +207,33 @@ describe("useUIStore", () => {
   it("refuses to close the home tab", () => {
     useUIStore.getState().closeTab("home");
     expect(useUIStore.getState().tabs).toContainEqual({ id: "home", kind: "home" });
+  });
+
+  it("closed tabs pop most recent first, never home", () => {
+    const ui = useUIStore.getState();
+    ui.openReview(1, 7);
+    ui.openSettingsTab();
+    ui.openReview(2);
+    ui.closeTab("review-1");
+    ui.closeSettings();
+    ui.closeTab("home");
+    ui.closeTab("review-2");
+    expect(ui.popClosedTab()).toEqual({ id: "review-2", kind: "review", repoId: undefined, reviewId: 2 });
+    expect(ui.popClosedTab()).toEqual({ id: "settings", kind: "settings" });
+    expect(ui.popClosedTab()).toEqual({ id: "review-1", kind: "review", repoId: 7, reviewId: 1 });
+    expect(ui.popClosedTab()).toBeNull();
+  });
+
+  it("caps the closed-tab stack, dropping the oldest", () => {
+    const ui = useUIStore.getState();
+    for (let i = 1; i <= CLOSED_TABS_CAP + 5; i++) {
+      ui.openReview(i);
+      ui.closeTab(`review-${i}`);
+    }
+    const stack = useUIStore.getState().closedTabs;
+    expect(stack).toHaveLength(CLOSED_TABS_CAP);
+    expect(stack[0].reviewId).toBe(6);
+    expect(stack[stack.length - 1].reviewId).toBe(CLOSED_TABS_CAP + 5);
   });
 
   it("closeSettings closes the settings tab", () => {

@@ -30,6 +30,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: "goWorktrees", label: "Go to Worktrees", scope: "global", defaults: [] },
   { id: "goRepositories", label: "Go to Repositories", scope: "global", defaults: [] },
   { id: "openSettings", label: "Open Settings", scope: "global", defaults: [] },
+  { id: "reopenTab", label: "Reopen closed tab", scope: "global", defaults: ["mod+shift+t"] },
   { id: "nextFile", label: "Next file", scope: "review", defaults: ["]"] },
   { id: "prevFile", label: "Previous file", scope: "review", defaults: ["["] },
   { id: "nextThread", label: "Next comment thread", scope: "review", defaults: ["n"] },

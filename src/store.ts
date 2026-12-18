@@ -181,6 +181,10 @@ interface UIState {
   replaceReview: (oldReviewId: number, newReviewId: number) => void;
   closeSettings: () => void;
   closeTab: (id: string) => void;
+  /** Recently closed review/settings tabs, most recent last (not persisted). */
+  closedTabs: Tab[];
+  /** Pop the most recently closed tab off `closedTabs` without reopening it. */
+  popClosedTab: () => Tab | null;
   setActiveTab: (id: string) => void;
   setHomeSection: (section: HomeSection) => void;
   closeRepo: (repoId: number) => void;
@@ -213,7 +217,7 @@ function upsertTab(tabs: Tab[], tab: Tab): Tab[] {
 
 export const useUIStore = create<UIState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       tabs: [HOME_TAB],
       activeTabId: HOME_TAB.id,
       homeSection: "board",
@@ -330,6 +334,14 @@ export const useUIStore = create<UIState>()(
       closeSettings: () => set((s) => closeTabReducer(s, "settings")),
 
       closeTab: (id) => set((s) => closeTabReducer(s, id)),
+
+      closedTabs: [],
+      popClosedTab: () => {
+        const stack = get().closedTabs;
+        const tab = stack[stack.length - 1] ?? null;
+        if (tab) set({ closedTabs: stack.slice(0, -1) });
+        return tab;
+      },
 
       setActiveTab: (id) => set({ activeTabId: id }),
 
@@ -551,14 +563,17 @@ function closeRepoReducer(s: UIState, repoId: number): Partial<UIState> {
   return { openRepoIds, homeRepoId: neighbor };
 }
 
+export const CLOSED_TABS_CAP = 20;
+
 function closeTabReducer(s: UIState, id: string): Partial<UIState> {
   if (id === HOME_TAB.id) return {};
   const idx = s.tabs.findIndex((t) => t.id === id);
   if (idx === -1) return {};
   const tabs = s.tabs.filter((t) => t.id !== id);
-  if (s.activeTabId !== id) return { tabs };
+  const closedTabs = [...s.closedTabs.filter((t) => t.id !== id), s.tabs[idx]].slice(-CLOSED_TABS_CAP);
+  if (s.activeTabId !== id) return { tabs, closedTabs };
   const neighbor = tabs[idx - 1] ?? tabs[idx] ?? tabs[0];
-  return { tabs, activeTabId: neighbor?.id ?? HOME_TAB.id };
+  return { tabs, closedTabs, activeTabId: neighbor?.id ?? HOME_TAB.id };
 }
 
 // Guarantee a home tab exists and is first, and that the active tab id is valid.
