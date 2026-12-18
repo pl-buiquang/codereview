@@ -12,6 +12,8 @@ export const CUSTOM_KNOBS = {
   monoFont: ["base", "atkinson-mono", "jetbrains", "plex-mono", "geist-mono", "system"],
   textSize: ["base", "small", "large"],
   corners: ["base", "square", "round"],
+  /** Height of buttons, inputs, selects and switches (the `--ctl-*` tokens). */
+  density: ["base", "compact", "comfortable"],
   /** Font of repo names, branches and other identifiers: the UI font or the code font. */
   identFont: ["base", "ui", "mono"],
   shadows: ["base", "flat", "soft", "strong"],
@@ -60,6 +62,7 @@ export const DEFAULT_CUSTOM_THEME: CustomTheme = {
   monoFont: "base",
   textSize: "base",
   corners: "base",
+  density: "base",
   identFont: "base",
   shadows: "base",
   scrim: "base",
@@ -201,6 +204,12 @@ const RADII = {
   round: ["8px", "12px", "18px"],
 } as const;
 
+/** `[--ctl-h-sm, --ctl-h-md, --ctl-px-sm, --ctl-px-md]` per density. */
+const DENSITY = {
+  compact: ["22px", "26px", "7px", "10px"],
+  comfortable: ["28px", "32px", "11px", "14px"],
+} as const;
+
 /** `[--shadow-card, --shadow-pop]` per level; black at an alpha reads on both modes. */
 const SHADOWS = {
   flat: ["none", "0 0 0 1px var(--border-strong)"],
@@ -305,6 +314,13 @@ export function customThemeStyle(
     s["--radius-m"] = md;
     s["--radius-l"] = lg;
   }
+  if (theme.density !== "base") {
+    const [hSm, hMd, pxSm, pxMd] = DENSITY[theme.density];
+    s["--ctl-h-sm"] = hSm;
+    s["--ctl-h-md"] = hMd;
+    s["--ctl-px-sm"] = pxSm;
+    s["--ctl-px-md"] = pxMd;
+  }
   if (theme.identFont !== "base") s["--font-ident"] = IDENT_FONTS[theme.identFont];
   if (theme.shadows !== "base") [s["--shadow-card"], s["--shadow-pop"]] = SHADOWS[theme.shadows];
   if (theme.scrim !== "base") s["--scrim"] = SCRIMS[theme.scrim];
@@ -326,7 +342,7 @@ const SCOPE_KNOBS: Record<CustomScope, readonly CustomKnob[]> = {
   colours: [],
   syntax: [],
   typography: ["uiFont", "monoFont", "identFont", "textSize"],
-  shape: ["corners", "shadows", "scrim"],
+  shape: ["corners", "density", "shadows", "scrim"],
 };
 
 /** `current` with the fields `scope` covers taken from `suggested` (both modes' colours). */

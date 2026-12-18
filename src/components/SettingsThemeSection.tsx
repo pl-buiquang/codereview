@@ -187,6 +187,7 @@ const KNOB_LABELS: Record<CustomKnob, string> = {
   monoFont: "Code font",
   textSize: "Text size",
   corners: "Corners",
+  density: "Control size",
   identFont: "Identifier font",
   shadows: "Shadows",
   scrim: "Dialog backdrop",
@@ -208,6 +209,8 @@ const OPTION_LABELS: Record<string, string> = {
   large: "Large",
   square: "Square",
   round: "Round",
+  compact: "Compact",
+  comfortable: "Comfortable",
   ui: "Same as UI font",
   mono: "Same as code font",
   flat: "Flat",
@@ -366,6 +369,7 @@ function CustomThemeEditor() {
           {tab === "shape" && (
             <>
               <KnobToggle knob="corners" />
+              <KnobToggle knob="density" />
               <KnobToggle knob="shadows" />
               <KnobToggle knob="scrim" />
             </>
@@ -530,7 +534,7 @@ function KnobSelect({ knob }: { knob: "uiFont" | "monoFont" | "identFont" }) {
   );
 }
 
-function KnobToggle({ knob }: { knob: "textSize" | "corners" | "shadows" | "scrim" }) {
+function KnobToggle({ knob }: { knob: "textSize" | "corners" | "density" | "shadows" | "scrim" }) {
   const value = useSettingsStore((s) => s.customTheme[knob]);
   return (
     <div className="settings-row">

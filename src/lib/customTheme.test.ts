@@ -88,6 +88,15 @@ describe("customThemeStyle", () => {
     expect(customThemeStyle(t, "dark", { preview: true }).zoom).toBeUndefined();
   });
 
+  it("sets control sizes from the density, and leaves them alone at base", () => {
+    const s = customThemeStyle(parseCustomTheme({ density: "compact" }), "dark");
+    expect(s["--ctl-h-sm"]).toBe("22px");
+    expect(s["--ctl-h-md"]).toBe("26px");
+    expect(customThemeStyle(DEFAULT_CUSTOM_THEME, "dark")["--ctl-h-md"]).toBeUndefined();
+    expect(parseCustomTheme({ density: "huge" }).density).toBe("base");
+    expect(parseCustomTheme({}).density).toBe("base");
+  });
+
   it("keeps the Open Sans UI font", () => {
     const t = parseCustomTheme({ uiFont: "open-sans" });
     expect(t.uiFont).toBe("open-sans");
@@ -116,6 +125,7 @@ describe("mergeScope / resetScope", () => {
     base: "b",
     uiFont: "inter",
     corners: "round",
+    density: "compact",
     dark: { accent: "#111111", tokKeyword: "#222222" },
     light: { accent: "#333333" },
   });
@@ -123,6 +133,7 @@ describe("mergeScope / resetScope", () => {
     base: "c",
     uiFont: "geist",
     corners: "square",
+    density: "comfortable",
     dark: { accent: "#aaaaaa", tokKeyword: "#bbbbbb" },
     light: { tokKeyword: "#cccccc" },
   });
@@ -142,7 +153,7 @@ describe("mergeScope / resetScope", () => {
   it("syntax, typography and shape touch only their fields", () => {
     expect(mergeScope(current, suggested, "syntax").dark).toEqual({ accent: "#111111", tokKeyword: "#bbbbbb" });
     expect(mergeScope(current, suggested, "typography")).toMatchObject({ uiFont: "geist", corners: "round" });
-    expect(mergeScope(current, suggested, "shape")).toMatchObject({ uiFont: "inter", corners: "square" });
+    expect(mergeScope(current, suggested, "shape")).toMatchObject({ uiFont: "inter", corners: "square", density: "comfortable" });
   });
 
   it("resetScope clears a scope and keeps the base", () => {
@@ -151,6 +162,7 @@ describe("mergeScope / resetScope", () => {
     expect(r.light).toEqual({});
     expect(r.base).toBe("b");
     expect(resetScope(current, "shape").corners).toBe("base");
+    expect(resetScope(current, "shape").density).toBe("base");
   });
 });
 
