@@ -5694,9 +5694,20 @@ input[type="range"] {
 /* Kanban board */
 .board-view-toggle {
   align-self: center;
+  box-sizing: border-box;
+  height: var(--ctl-h-md);
+  border-color: var(--border-strong);
 }
 .board-view-toggle .seg-item {
-  gap: 5px;
+  height: 100%;
+  padding: 0 8px;
+}
+.board-view-toggle .seg-item:not(.on):hover {
+  color: var(--text);
+}
+.board-view-toggle .seg-item.on {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .board-list {
   flex: 1;
