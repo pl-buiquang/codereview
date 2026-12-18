@@ -97,7 +97,7 @@ export function BoardView() {
   const setViewMode = useSettingsStore((s) => s.setBoardViewMode);
   const listIncludeDone = useSettingsStore((s) => s.boardListIncludeDone);
   const [listQuery, setListQuery] = useState("");
-  const [listSelectedIds, setListSelectedIds] = useState<string[]>([]);
+  const [listSelectedIds, setListSelectedIds] = useState<string[] | null>(null);
   const [batchRoutineCards, setBatchRoutineCards] = useState<BoardCardT[] | null>(null);
   const aiOff = useAiDisabledReason();
 
@@ -395,8 +395,10 @@ export function BoardView() {
   const listCards =
     viewMode === "list" ? filtered.filter((c) => (listIncludeDone || c.lane !== "done") && matchesQuery(c, listQuery)) : filtered;
   const visibleIds = new Set(listCards.map((c) => c.id));
-  const listSelectedSet = new Set(listSelectedIds);
-  const listSelection = viewMode === "list" ? listCards.filter((c) => listSelectedSet.has(c.id)) : [];
+  const listSelecting = listSelectedIds != null;
+  const listSelectedSet = new Set(listSelectedIds ?? []);
+  const listSelection = listSelecting ? listCards.filter((c) => listSelectedSet.has(c.id)) : listCards;
+  const listScope = listSelecting ? "selected cards" : "listed cards";
   const visibleIdList = [...visibleIds];
   useSyncScope("board", onHome, visibleIdList);
 
@@ -560,29 +562,29 @@ export function BoardView() {
         <div>
           <h1 className="cr-h1">Board</h1>
         </div>
+        <div className="seg board-view-toggle" role="group" aria-label="Board view">
+          <button
+            className={`seg-item${viewMode === "kanban" ? " on" : ""}`}
+            aria-pressed={viewMode === "kanban"}
+            title="Kanban view (⌘L to switch)"
+            aria-label="Kanban view"
+            onClick={() => setViewMode("kanban")}
+          >
+            <Icon name="board" size={14} />
+          </button>
+          <button
+            className={`seg-item${viewMode === "list" ? " on" : ""}`}
+            aria-pressed={viewMode === "list"}
+            title="List view (⌘L to switch)"
+            aria-label="List view"
+            onClick={() => setViewMode("list")}
+          >
+            <Icon name="menu" size={14} />
+          </button>
+        </div>
         <div className="cr-spacer" />
         <div className="inbox-head-actions">
           <div className="inbox-head-buttons">
-            <div className="seg board-view-toggle" role="group" aria-label="Board view">
-              <button
-                className={`seg-item${viewMode === "kanban" ? " on" : ""}`}
-                aria-pressed={viewMode === "kanban"}
-                title="Kanban view (⌘L to switch)"
-                aria-label="Kanban view"
-                onClick={() => setViewMode("kanban")}
-              >
-                <Icon name="board" size={14} />
-              </button>
-              <button
-                className={`seg-item${viewMode === "list" ? " on" : ""}`}
-                aria-pressed={viewMode === "list"}
-                title="List view (⌘L to switch)"
-                aria-label="List view"
-                onClick={() => setViewMode("list")}
-              >
-                <Icon name="menu" size={14} />
-              </button>
-            </div>
             <button
               className={`btn${overviewOpen ? " active" : ""}`}
               onClick={() => setOverviewOpen(!overviewOpen)}
@@ -622,10 +624,14 @@ export function BoardView() {
             {viewMode === "kanban"
               ? batchMenu("Act on the PRs matching the current filters", `Batch (${batchCards.length})`, batchItems, "filtered PRs", batchCards.length)
               : batchMenu(
-                  listSelection.length > 0 ? "Act on the selected cards" : "Select cards in the list to act on them",
+                  listSelecting
+                    ? listSelection.length > 0
+                      ? "Act on the selected cards"
+                      : "Select cards in the list to act on them"
+                    : "Act on every card in the list (select cards to narrow it)",
                   `Batch (${listSelection.length})`,
                   batchItemsFor(listSelection),
-                  "selected cards",
+                  listScope,
                   listSelection.length,
                   (close) => (
                     <>
@@ -633,7 +639,7 @@ export function BoardView() {
                       <button
                         role="menuitem"
                         disabled={aiOff != null}
-                        title={aiOff ?? "Run one routine on every selected card it fits"}
+                        title={aiOff ?? `Run one routine on every ${listScope.replace(/s$/, "")} it fits`}
                         onClick={() => {
                           close();
                           setBatchRoutineCards(listSelection);

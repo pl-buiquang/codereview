@@ -56,9 +56,18 @@ beforeEach(() => {
 
 describe("BoardListView", () => {
   it("opens the review on row click outside select mode", async () => {
-    renderList([boardCard({ title: "Alpha" })]);
+    const batch = renderList([boardCard({ title: "Alpha" })]);
+    expect(batch).toHaveBeenLastCalledWith(null);
     await userEvent.click(screen.getByText("Alpha"));
     expect(onOpenReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an empty selection once select mode is on, and null after leaving it", async () => {
+    const batch = renderList([boardCard({ title: "Alpha" })]);
+    await userEvent.click(screen.getByRole("button", { name: "Select" }));
+    expect(batch).toHaveBeenLastCalledWith([]);
+    await userEvent.keyboard("{Escape}");
+    expect(batch).toHaveBeenLastCalledWith(null);
   });
 
   it("selects a card shown in two tag groups once, and batches it once", async () => {

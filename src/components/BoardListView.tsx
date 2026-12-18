@@ -42,8 +42,9 @@ export function BoardListView({
   badgeCards: { has: (id: string) => boolean };
   needsActionCard: (c: BoardCardT) => boolean;
   cardProps: (c: BoardCardT) => CardHandlers;
-  /** Called with the selected card ids (unique, in row order) whenever the selection changes. */
-  onSelectionChange: (ids: string[]) => void;
+  /** Called with the selected card ids (unique, in row order) whenever the selection changes,
+   *  or with null while select mode is off. */
+  onSelectionChange: (ids: string[] | null) => void;
 }) {
   const sort = useSettingsStore((s) => s.boardListSort);
   const setSort = useSettingsStore((s) => s.setBoardListSort);
@@ -67,9 +68,9 @@ export function BoardListView({
   const allSelected = allIds.length > 0 && selectedCards.length === allIds.length;
   const selectionKey = selectedCards.map((c) => c.id).join(",");
   useEffect(() => {
-    onSelectionChange(selectionKey ? selectionKey.split(",") : []);
-  }, [selectionKey]);
-  useEffect(() => () => onSelectionChange([]), []);
+    onSelectionChange(sel.active ? (selectionKey ? selectionKey.split(",") : []) : null);
+  }, [sel.active, selectionKey]);
+  useEffect(() => () => onSelectionChange(null), []);
 
   let rowIndex = 0;
   return (
