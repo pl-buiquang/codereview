@@ -16,8 +16,8 @@ vi.mock("../lib/api", () => ({
   },
 }));
 
-function note(tag: string): BoardMeta {
-  return { id: 0, card_id: "", kind: "note", value: "n", tag, label: null, cwd: null, created_at: "now" };
+function note(tag: string, kind: BoardMeta["kind"] = "note"): BoardMeta {
+  return { id: 0, card_id: "", kind, value: "n", tag, label: null, cwd: null, created_at: "now" };
 }
 
 function card(over: Partial<BoardCard> & { id: string; number: number }, tags: string[] = []): BoardCard {
@@ -28,7 +28,7 @@ function card(over: Partial<BoardCard> & { id: string; number: number }, tags: s
     title: `PR ${over.number}`,
     state: "open",
     is_draft: false,
-    meta: tags.map(note),
+    meta: tags.map((t) => note(t)),
     inherited_meta: [],
     ...over,
   } as BoardCard;
@@ -52,6 +52,13 @@ describe("relatedPrGroups", () => {
       ["auth", [3, 2]],
       ["ui", [3]],
     ]);
+  });
+
+  it("ignores the tags of links and files", () => {
+    const linked = card({ id: "h", number: 8, meta: [note("auth", "link"), note("ui", "file")] });
+    const other = card({ id: "i", number: 9, meta: [note("auth", "link")] });
+    expect(relatedPrGroups(linked, [...cards, other])).toEqual([]);
+    expect(relatedPrGroups(self, [...cards, other]).find((g) => g.tag === "auth")?.cards.map((c) => c.number)).toEqual([3, 2]);
   });
 
   it("is empty when the card has no tag", () => {

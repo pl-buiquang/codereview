@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { BoardCard } from "../lib/types";
-import { cardTags } from "./BoardCard";
 import { useSettingsStore } from "../lib/settings";
 import { useOpenPrReview } from "./StackNav";
 
@@ -11,13 +10,21 @@ export interface RelatedGroup {
   cards: BoardCard[];
 }
 
+export function noteTags(card: BoardCard): string[] {
+  const tags = new Set<string>();
+  for (const m of [...card.meta, ...card.inherited_meta]) {
+    if (m.kind === "note" && m.tag) tags.add(m.tag);
+  }
+  return [...tags];
+}
+
 export function relatedPrGroups(card: BoardCard, cards: BoardCard[]): RelatedGroup[] {
-  return cardTags(card)
+  return noteTags(card)
     .sort((a, b) => a.localeCompare(b))
     .map((tag) => ({
       tag,
       cards: cards
-        .filter((c) => c.type === "pr" && c.state === "open" && c.id !== card.id && cardTags(c).includes(tag))
+        .filter((c) => c.type === "pr" && c.state === "open" && c.id !== card.id && noteTags(c).includes(tag))
         .sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number),
     }))
     .filter((g) => g.cards.length > 0);
@@ -37,7 +44,7 @@ export function RelatedPrSelect({ reviewId, card }: { reviewId: number; card: Bo
     <select
       className="select select-sm review-related-select"
       aria-label="Related PRs by tag"
-      title="Open a PR that shares a note tag with this one"
+      title="Open a PR whose notes share a tag with this one"
       value=""
       disabled={open.isPending}
       onChange={(e) => {
