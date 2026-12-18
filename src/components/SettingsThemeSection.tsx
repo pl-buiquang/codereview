@@ -289,7 +289,7 @@ function CustomThemeEditor() {
       <h3>Custom theme</h3>
       <div className="theme-editor-head">
         <span className="muted">Based on</span>
-        <span className="view-toggle">
+        <span className="view-toggle view-toggle-sm">
           {DIRECTIONS.map((d) => (
             <button
               key={d.id}
@@ -320,7 +320,7 @@ function CustomThemeEditor() {
       </div>
 
       <div className="theme-editor-head">
-        <span className="view-toggle">
+        <span className="view-toggle view-toggle-sm">
           {SUB_TABS.map((t) => (
             <button key={t.key} className={tab === t.key ? "active" : ""} onClick={() => setTab(t.key)}>
               {t.label}
@@ -420,7 +420,7 @@ function AiSuggest({ tab }: { tab: SubTab }) {
     <span className="theme-ai">
       <input
         type="text"
-        className="input theme-ai-hint"
+        className="input input-sm theme-ai-hint"
         placeholder="Mood (optional): warm, low contrast…"
         value={hint}
         disabled={disabled}
@@ -429,7 +429,7 @@ function AiSuggest({ tab }: { tab: SubTab }) {
           if (e.key === "Enter" && !disabled) run("all");
         }}
       />
-      <span className="theme-ai-split">
+      <span className="btn-split">
         <button className="btn btn-sm" disabled={disabled} title={disabledReason ?? "Design a whole theme"} onClick={() => run("all")}>
           {suggest.isPending ? "Suggesting…" : "✨ AI suggest"}
         </button>

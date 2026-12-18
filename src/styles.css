@@ -74,14 +74,14 @@ button:hover {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 12px;
+  height: var(--ctl-h-md);
+  padding: 0 var(--ctl-px-md);
   border-radius: var(--radius-m);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
   font-weight: 600;
-  font-size: 12px;
+  font-size: var(--ctl-fs-md);
   white-space: nowrap;
   box-shadow: var(--shadow-card);
 }
@@ -89,9 +89,9 @@ button:hover {
   background: var(--surface-2);
 }
 .btn-sm {
-  height: 24px;
-  padding: 0 9px;
-  font-size: 11.5px;
+  height: var(--ctl-h-sm);
+  padding: 0 var(--ctl-px-sm);
+  font-size: var(--ctl-fs-sm);
 }
 .btn-primary {
   background: var(--accent);
@@ -148,8 +148,8 @@ button:hover {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
-.btn-split > .btn:last-child,
-.btn-split > button:last-child {
+.btn-split > .btn:not(:first-child),
+.btn-split > button:not(:first-child) {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   border-left: none;
@@ -284,17 +284,23 @@ button:hover {
 /* Forms */
 .input,
 .select {
-  height: 30px;
+  height: var(--ctl-h-md);
   border-radius: var(--radius-m);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
-  padding: 0 10px;
-  font-size: 12.5px;
+  padding: 0 calc(var(--ctl-px-md) - 2px);
+  font-size: var(--ctl-fs-md);
   font-family: var(--font-ui);
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.input-sm,
+.select-sm {
+  height: var(--ctl-h-sm);
+  padding: 0 calc(var(--ctl-px-sm) - 1px);
+  font-size: var(--ctl-fs-sm);
 }
 .select {
   justify-content: space-between;
@@ -860,17 +866,23 @@ button:disabled,
 }
 /* Segmented toggle — the `.seg` recipe applied to the existing markup. */
 .view-toggle {
+  --toggle-h: var(--ctl-h-md);
   margin-left: auto;
   display: inline-flex;
+  box-sizing: border-box;
+  height: var(--toggle-h);
   padding: 2px;
   gap: 2px;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
 }
+.view-toggle-sm {
+  --toggle-h: var(--ctl-h-sm);
+}
 .view-toggle button {
-  height: 23px;
-  padding: 0 11px;
+  height: calc(var(--toggle-h) - 6px);
+  padding: 0 var(--ctl-px-md);
   display: inline-flex;
   align-items: center;
   border: none;
@@ -879,7 +891,10 @@ button:disabled,
   border-radius: calc(var(--radius-m) - 2px);
   color: var(--text-2);
   font-weight: 600;
-  font-size: 11.5px;
+  font-size: var(--ctl-fs-sm);
+}
+.view-toggle-sm button {
+  padding: 0 var(--ctl-px-sm);
 }
 .view-toggle button:hover {
   background: transparent;
@@ -1136,14 +1151,6 @@ td.diff-code {
   border-color: var(--border);
 }
 
-.btn-danger {
-  border-color: var(--danger);
-  color: var(--danger);
-  background: transparent;
-}
-.btn-danger:hover {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-}
 
 /* Review header */
 .review-panel {
@@ -2945,20 +2952,6 @@ tr.kb-focus {
 }
 .theme-ai-hint {
   width: 210px;
-}
-.theme-ai-split {
-  position: relative;
-  display: inline-flex;
-}
-.theme-ai-split > .btn:first-child {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.theme-ai-split > .btn:nth-child(2) {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-  border-left: none;
-  padding: 0 7px;
 }
 .theme-ai-menu {
   position: absolute;
@@ -5185,28 +5178,6 @@ input[type="range"] {
   flex-direction: column;
   gap: 5px;
   flex-shrink: 0;
-}
-.btn-xs {
-  font-size: 11px;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
-  color: var(--text);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.btn-xs:hover:not(:disabled) {
-  border-color: var(--text-2);
-}
-.btn-xs:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.btn-primary.btn-xs {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 /* Badges */

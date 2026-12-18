@@ -16,6 +16,11 @@
 .cr {
   /* shared structural tokens */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px;
+  --fs-3xs: 9px; --fs-2xs: 10px; --fs-xs: 11px; --fs-sm: 12px;
+  --fs-md: 13px; --fs-lg: 14px; --fs-xl: 16px; --fs-2xl: 18px;
+  --ctl-h-sm: 24px; --ctl-h-md: 28px;
+  --ctl-px-sm: 9px; --ctl-px-md: 12px;
+  --ctl-fs-sm: var(--fs-xs); --ctl-fs-md: var(--fs-sm);
   /* Names of files/repos in lists and headers: not code, not prose. Follows the
      UI font; point it at var(--font-mono) to get the code look back. */
   --font-ident: var(--font-ui);
