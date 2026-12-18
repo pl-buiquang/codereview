@@ -18,7 +18,7 @@ import { toast } from "./lib/toast";
 import { isCloseTabShortcut, isEditableTarget } from "./lib/keyboard";
 import { actionFor, comboFromEvent, isModified } from "./lib/shortcuts";
 import { trackShortcut } from "./lib/activity";
-import { currentShortcutBindings } from "./lib/settings";
+import { currentShortcutBindings, useSettingsStore } from "./lib/settings";
 import { goBack, goForward, startNavHistory } from "./lib/navHistory";
 import { toggleCommandPalette } from "./lib/commandPalette";
 import { useApplySettings } from "./lib/useApplySettings";
@@ -106,6 +106,11 @@ function runGlobalAction(action: string) {
       return ui.openSettingsTab();
     case "reopenTab":
       return void reopenClosedTab();
+    case "boardToggleView": {
+      if (ui.activeTabId !== "home" || ui.homeRepoId != null || ui.homeSection !== "board") return;
+      const settings = useSettingsStore.getState();
+      return settings.setBoardViewMode(settings.boardViewMode === "list" ? "kanban" : "list");
+    }
   }
 }
 
@@ -237,7 +242,7 @@ function App() {
       if (action == null) return;
       const combo = comboFromEvent(e);
       if (combo && !isModified(combo) && isEditableTarget(e.target)) return;
-      if ((action === "navBack" || action === "navForward") && isEditableTarget(e.target)) return;
+      if ((action === "navBack" || action === "navForward" || action === "boardToggleView") && isEditableTarget(e.target)) return;
       e.preventDefault();
       trackShortcut(action);
       runGlobalAction(action);

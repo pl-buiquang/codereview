@@ -30,6 +30,7 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   { id: "goWorktrees", label: "Go to Worktrees", scope: "global", defaults: [] },
   { id: "goRepositories", label: "Go to Repositories", scope: "global", defaults: [] },
   { id: "openSettings", label: "Open Settings", scope: "global", defaults: [] },
+  { id: "boardToggleView", label: "Board: switch kanban / list view", scope: "global", defaults: ["mod+l"] },
   { id: "reopenTab", label: "Reopen closed tab", scope: "global", defaults: ["mod+shift+t"] },
   { id: "nextFile", label: "Next file", scope: "review", defaults: ["]"] },
   { id: "prevFile", label: "Previous file", scope: "review", defaults: ["["] },

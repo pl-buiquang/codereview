@@ -1,0 +1,96 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { BoardCard } from "../lib/types";
+import { boardCard, tagged } from "../test/boardCard";
+
+vi.mock("../lib/api", () => ({ api: { routineRunList: () => Promise.resolve([]) } }));
+
+import { BoardListView } from "./BoardListView";
+import type { CardHandlers } from "./BoardCard";
+import { useSettingsStore } from "../lib/settings";
+
+const onOpenReview = vi.fn();
+const handlers = (): CardHandlers =>
+  ({
+    busy: false,
+    reviewBusy: false,
+    vscodeBusy: false,
+    onOpenGh: vi.fn(),
+    onOpenRepo: vi.fn(),
+    onDiscard: null,
+    onLinkPr: null,
+    onUnlink: null,
+    onOpenReview,
+    onOpenVscode: null,
+    terminal: null,
+    onAddMeta: vi.fn(),
+    onDeleteMeta: vi.fn(),
+    prActions: null,
+  }) as CardHandlers;
+
+function renderList(cards: BoardCard[], batch = vi.fn(() => null)) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <BoardListView
+        cards={cards}
+        loading={false}
+        query=""
+        onQueryChange={vi.fn()}
+        badgeCards={new Set<string>()}
+        needsActionCard={() => false}
+        cardProps={handlers}
+        batch={batch}
+      />
+    </QueryClientProvider>,
+  );
+  return batch;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useSettingsStore.setState({ boardListGroup: "tag", boardListSort: "updated", boardListCollapsedGroups: [] });
+});
+
+describe("BoardListView", () => {
+  it("opens the review on row click outside select mode", async () => {
+    renderList([boardCard({ title: "Alpha" })]);
+    await userEvent.click(screen.getByText("Alpha"));
+    expect(onOpenReview).toHaveBeenCalledTimes(1);
+  });
+
+  it("selects a card shown in two tag groups once, and batches it once", async () => {
+    const both = boardCard({ title: "Both", meta: tagged("api", "ui") });
+    const other = boardCard({ title: "Other", meta: tagged("api") });
+    const batch = renderList([both, other]);
+    expect(screen.getAllByText("Both")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Select" }));
+    await userEvent.click(screen.getAllByText("Both")[1]);
+    expect(onOpenReview).not.toHaveBeenCalled();
+    const boxes = screen.getAllByRole("checkbox", { name: `Select ${both.repo}#${both.number}` }) as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([true, true]);
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(batch).toHaveBeenLastCalledWith([both], expect.any(Function));
+  });
+
+  it("selects a whole group from its header, counting unique cards", async () => {
+    const both = boardCard({ title: "Both", meta: tagged("api", "ui") });
+    const other = boardCard({ title: "Other", meta: tagged("api") });
+    const batch = renderList([both, other]);
+    await userEvent.click(screen.getByRole("button", { name: "Select" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all in api" }));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "Select all in ui" }) as HTMLInputElement).checked).toBe(true);
+    expect(batch).toHaveBeenLastCalledWith([both, other], expect.any(Function));
+  });
+
+  it("hides a collapsed group's rows but keeps its count", async () => {
+    renderList([boardCard({ title: "Alpha", meta: tagged("api") })]);
+    const toggle = screen.getByRole("button", { name: /api/ });
+    await userEvent.click(toggle);
+    expect(screen.queryByText("Alpha")).toBeNull();
+    expect(within(toggle).getByText("1")).toBeTruthy();
+  });
+});

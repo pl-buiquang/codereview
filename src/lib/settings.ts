@@ -13,6 +13,10 @@ import { parseShortcutOverrides, resolveBindings, type Bindings, type ShortcutOv
 export type ThemeMode = "dark" | "light" | "system";
 export type ThemeBase = "dark" | "light";
 export type DiffViewType = "split" | "unified";
+export type BoardViewMode = "kanban" | "list";
+export type BoardListSort = "relevance" | "updated";
+export type BoardListGroup = "none" | "author" | "repo" | "stack" | "tag" | "status" | "lane";
+
 /** Which edge of a board card shows the PR-status color. */
 export type BoardBorderSide = "left" | "right" | "top" | "bottom";
 export type BoardCommentAuthors = "never" | "always" | "unresolved";
@@ -155,6 +159,11 @@ type PersistedSettings = Pick<
   | "boardSnoozeOptions"
   | "boardSnoozes"
   | "boardNeedsActionSnoozed"
+  | "boardViewMode"
+  | "boardListSort"
+  | "boardListGroup"
+  | "boardListIncludeDone"
+  | "boardListCollapsedGroups"
   | "markEdits"
   | "diffMarkers"
   | "stackNavReplacesTab"
@@ -204,6 +213,11 @@ const DEFAULTS: PersistedSettings = {
   boardSnoozeOptions: DEFAULT_SNOOZE_OPTIONS,
   boardSnoozes: {},
   boardNeedsActionSnoozed: false,
+  boardViewMode: "kanban",
+  boardListSort: "relevance",
+  boardListGroup: "none",
+  boardListIncludeDone: false,
+  boardListCollapsedGroups: [],
   markEdits: true,
   diffMarkers: true,
   stackNavReplacesTab: true,
@@ -271,6 +285,12 @@ interface SettingsState {
    *  imported them into profiles (`useImportLegacyAiModels`). Null once done, and on fresh installs. */
   legacyAiModels: LegacyAiModels | null;
   boardOverviewOpen: boolean;
+  boardViewMode: BoardViewMode;
+  boardListSort: BoardListSort;
+  boardListGroup: BoardListGroup;
+  boardListIncludeDone: boolean;
+  /** Folded list-view groups, as `${group}:${key}`. */
+  boardListCollapsedGroups: string[];
   /** Keep approved auto-merge PRs mergeable: update BEHIND branches, rerun failed CI. */
   boardMonitor: boolean;
   boardMonitorLogOpen: boolean;
@@ -345,6 +365,11 @@ interface SettingsState {
   setSessionSummaryDir: (s: string) => void;
   setSessionSummaryFork: (on: boolean) => void;
   setBoardOverviewOpen: (open: boolean) => void;
+  setBoardViewMode: (mode: BoardViewMode) => void;
+  setBoardListSort: (sort: BoardListSort) => void;
+  setBoardListGroup: (group: BoardListGroup) => void;
+  setBoardListIncludeDone: (on: boolean) => void;
+  toggleBoardListGroupCollapsed: (key: string) => void;
   setBoardNeedsActionSnoozed: (on: boolean) => void;
   setBoardMonitor: (on: boolean) => void;
   setBoardMonitorLogOpen: (open: boolean) => void;
@@ -371,6 +396,9 @@ const ENUMS: Partial<Record<keyof PersistedSettings, readonly string[]>> = {
   tmuxTarget: TMUX_TARGET_OPTIONS.map((o) => o.value),
   autoSync: AUTO_SYNC_OPTIONS.map((o) => o.value),
   logLevel: LOG_LEVEL_OPTIONS.map((o) => o.value),
+  boardViewMode: ["kanban", "list"],
+  boardListSort: ["relevance", "updated"],
+  boardListGroup: ["none", "author", "repo", "stack", "tag", "status", "lane"],
 };
 
 function writeMirror(value: string) {
@@ -456,6 +484,16 @@ export const useSettingsStore = create<SettingsState>()(
       setSessionSummaryDir: (sessionSummaryDir) => set({ sessionSummaryDir }),
       setSessionSummaryFork: (sessionSummaryFork) => set({ sessionSummaryFork }),
       setBoardOverviewOpen: (boardOverviewOpen) => set({ boardOverviewOpen }),
+      setBoardViewMode: (boardViewMode) => set({ boardViewMode }),
+      setBoardListSort: (boardListSort) => set({ boardListSort }),
+      setBoardListGroup: (boardListGroup) => set({ boardListGroup }),
+      setBoardListIncludeDone: (boardListIncludeDone) => set({ boardListIncludeDone }),
+      toggleBoardListGroupCollapsed: (key) =>
+        set((s) => ({
+          boardListCollapsedGroups: s.boardListCollapsedGroups.includes(key)
+            ? s.boardListCollapsedGroups.filter((k) => k !== key)
+            : [...s.boardListCollapsedGroups, key],
+        })),
       setBoardMonitor: (boardMonitor) => set({ boardMonitor }),
       setBoardMonitorLogOpen: (boardMonitorLogOpen) => set({ boardMonitorLogOpen }),
       setBoardMonitorIntervalMin: (boardMonitorIntervalMin) => set({ boardMonitorIntervalMin }),
@@ -590,7 +628,9 @@ function sanitizeSettings(source: Record<string, unknown>): Partial<PersistedSet
         ? parseCustomTheme(value)
         : key === "shortcutOverrides"
           ? parseShortcutOverrides(value)
-          : value;
+          : key === "boardListCollapsedGroups"
+            ? (value as unknown[]).filter((v) => typeof v === "string")
+            : value;
   }
   return picked as Partial<PersistedSettings>;
 }

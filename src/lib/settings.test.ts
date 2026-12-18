@@ -84,6 +84,11 @@ describe("useSettingsStore", () => {
         "boardCommentAuthors",
         "boardCountDone",
         "boardOverviewOpen",
+        "boardViewMode",
+        "boardListSort",
+        "boardListGroup",
+        "boardListIncludeDone",
+        "boardListCollapsedGroups",
         "boardStatusBorderSide",
         "botLogins",
         "conversationIgnoreRules",
@@ -135,7 +140,7 @@ describe("exportSettings / importSettings", () => {
     s.setFileTestPatterns("");
     const applied = importSettings(json);
     const n = useSettingsStore.getState();
-    expect(applied).toBe(45);
+    expect(applied).toBe(50);
     expect(n.mode).toBe("light");
     expect(n.diffFontSize).toBe(15);
     expect(n.fileTestPatterns).toBe("*.spec.rb");

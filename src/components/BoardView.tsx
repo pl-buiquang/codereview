@@ -36,25 +36,9 @@ import { BoardOverviewPane } from "./BoardOverviewPane";
 import { BoardMonitorPane } from "./BoardMonitorPane";
 import { Icon } from "./icons";
 import { SyncButton } from "./SyncButton";
-import { stackKey } from "../lib/boardList";
+import { LANES, STATUS_ORDER, matchesQuery, stackKey } from "../lib/boardList";
+import { BoardListView } from "./BoardListView";
 import { batchItemsFor, runBoardBatch } from "../lib/boardBatch";
-
-const LANES: { key: BoardLane; label: string }[] = [
-  { key: "backlog", label: "Backlog" },
-  { key: "in_progress", label: "In progress" },
-  { key: "submitted", label: "Submitted" },
-  { key: "reviews", label: "Reviews" },
-  { key: "done", label: "Done" },
-];
-
-const STATUS_ORDER: Record<string, number> = {
-  review_required: 0,
-  changes_requested: 1,
-  commented: 2,
-  approved: 3,
-  draft: 4,
-  ready: 5,
-};
 
 const CI_ORDER: Record<string, number> = {
   failure: 0,
@@ -107,6 +91,10 @@ export function BoardView() {
   const setMonitorOn = useSettingsStore((s) => s.setBoardMonitor);
   const monitorIntervalMin = useSettingsStore((s) => s.boardMonitorIntervalMin);
   const [batchPending, setBatchPending] = useState(false);
+  const viewMode = useSettingsStore((s) => s.boardViewMode);
+  const setViewMode = useSettingsStore((s) => s.setBoardViewMode);
+  const listIncludeDone = useSettingsStore((s) => s.boardListIncludeDone);
+  const [listQuery, setListQuery] = useState("");
 
   const boardQuery = useQuery({ queryKey: ["board"], queryFn: api.boardList });
   const badgeCards = useBoardBadgeCards();
@@ -399,7 +387,9 @@ export function BoardView() {
     return true;
   };
   const filtered = allCards.filter((c) => matches(c));
-  const visibleIds = new Set(filtered.map((c) => c.id));
+  const listCards =
+    viewMode === "list" ? filtered.filter((c) => (listIncludeDone || c.lane !== "done") && matchesQuery(c, listQuery)) : filtered;
+  const visibleIds = new Set(listCards.map((c) => c.id));
   const visibleIdList = [...visibleIds];
   useSyncScope("board", onHome, visibleIdList);
 
@@ -496,17 +486,54 @@ export function BoardView() {
   };
 
   const batchCards = filtered.filter((c) => c.type === "pr" && c.state === "open");
-  const runBatch = async (cards: BoardCardT[], fn: (c: BoardCardT) => Promise<unknown>, label: string) => {
+  const runBatch = async (
+    cards: BoardCardT[],
+    fn: (c: BoardCardT) => Promise<unknown>,
+    label: string,
+    scope: string,
+    scopeCount: number,
+  ) => {
     if (batchPending) return;
     setBatchPending(true);
     try {
-      await runBoardBatch(cards, fn, label, `filtered PRs`, batchCards.length);
+      await runBoardBatch(cards, fn, label, scope, scopeCount);
     } finally {
       setBatchPending(false);
       invalidate();
     }
   };
   const batchItems = batchItemsFor(batchCards);
+
+  const batchMenu = (
+    title: string,
+    label: string,
+    items: ReturnType<typeof batchItemsFor>,
+    scope: string,
+    scopeCount: number,
+    extra?: (close: () => void) => React.ReactNode,
+  ) => (
+    <KebabMenu title={title} label={label} disabled={batchPending || scopeCount === 0}>
+      {(close) => (
+        <>
+          {items.map((item) => (
+            <button
+              key={item.label}
+              role="menuitem"
+              disabled={item.cards.length === 0}
+              title={item.cards.length === 0 ? `No ${scope.replace(/s$/, "")} is eligible` : undefined}
+              onClick={() => {
+                close();
+                runBatch(item.cards, item.fn, item.label, scope, scopeCount);
+              }}
+            >
+              {item.label} ({item.cards.length})
+            </button>
+          ))}
+          {extra?.(close)}
+        </>
+      )}
+    </KebabMenu>
+  );
 
   const confirmArchive = async () => {
     if (
@@ -529,6 +556,24 @@ export function BoardView() {
         <div className="cr-spacer" />
         <div className="inbox-head-actions">
           <div className="inbox-head-buttons">
+            <div className="seg board-view-toggle" role="group" aria-label="Board view">
+              <button
+                className={`seg-item${viewMode === "kanban" ? " on" : ""}`}
+                aria-pressed={viewMode === "kanban"}
+                title="Kanban view (⌘L to switch)"
+                onClick={() => setViewMode("kanban")}
+              >
+                <Icon name="board" size={13} /> Kanban
+              </button>
+              <button
+                className={`seg-item${viewMode === "list" ? " on" : ""}`}
+                aria-pressed={viewMode === "list"}
+                title="List view (⌘L to switch)"
+                onClick={() => setViewMode("list")}
+              >
+                <Icon name="menu" size={13} /> List
+              </button>
+            </div>
             <button
               className={`btn${overviewOpen ? " active" : ""}`}
               onClick={() => setOverviewOpen(!overviewOpen)}
@@ -565,28 +610,8 @@ export function BoardView() {
                 <Icon name="chev" size={13} style={{ transform: monitorLogOpen ? "rotate(180deg)" : undefined }} />
               )}
             </button>
-            <KebabMenu
-              title="Act on the PRs matching the current filters"
-              label={`Batch (${batchCards.length})`}
-              disabled={batchPending || batchCards.length === 0}
-            >
-              {(close) =>
-                batchItems.map((item) => (
-                  <button
-                    key={item.label}
-                    role="menuitem"
-                    disabled={item.cards.length === 0}
-                    title={item.cards.length === 0 ? "No filtered PR is eligible" : undefined}
-                    onClick={() => {
-                      close();
-                      runBatch(item.cards, item.fn, item.label);
-                    }}
-                  >
-                    {item.label} ({item.cards.length})
-                  </button>
-                ))
-              }
-            </KebabMenu>
+            {viewMode === "kanban" &&
+              batchMenu("Act on the PRs matching the current filters", `Batch (${batchCards.length})`, batchItems, "filtered PRs", batchCards.length)}
             <button className="btn" onClick={() => setShowTrackDialog(true)}>
               <Icon name="plus" size={13} /> Track
             </button>
@@ -664,6 +689,21 @@ export function BoardView() {
           />
         </FilterRail>
 
+        {viewMode === "list" ? (
+          <BoardListView
+            cards={listCards}
+            loading={boardQuery.isLoading}
+            query={listQuery}
+            onQueryChange={setListQuery}
+            badgeCards={badgeCards}
+            needsActionCard={needsActionCard}
+            cardProps={cardProps}
+            batch={(selected) => {
+              const prs = selected.filter((c) => c.type === "pr" && c.state === "open");
+              return batchMenu("Act on the selected cards", `Batch (${selected.length})`, batchItemsFor(prs), "selected cards", selected.length);
+            }}
+          />
+        ) : (
         <div className="board-lanes">
           {LANES.map((lane) => {
             const cards = byLane.get(lane.key) ?? [];
@@ -735,6 +775,7 @@ export function BoardView() {
             );
           })}
         </div>
+        )}
       </div>
 
       {showTrackDialog && <TrackPrDialog onClose={() => setShowTrackDialog(false)} />}

@@ -265,7 +265,7 @@ export function canEnableAutoMerge(card: BoardCardT): boolean {
   return card.type === "pr" && card.state === "open" && !card.is_draft && card.auto_merge == null;
 }
 
-function prRef(card: BoardCardT): PrRef | undefined {
+export function prRef(card: BoardCardT): PrRef | undefined {
   const [owner, name] = card.repo.split("/");
   return owner && name ? { owner, name, number: card.number } : undefined;
 }

@@ -5692,6 +5692,132 @@ input[type="range"] {
 }
 
 /* Kanban board */
+.board-view-toggle {
+  align-self: center;
+}
+.board-view-toggle .seg-item {
+  gap: 5px;
+}
+.board-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 24px 16px;
+  gap: 8px;
+  overflow: hidden;
+}
+.board-list-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.board-list-search {
+  width: 320px;
+  max-width: 100%;
+}
+.board-list-done {
+  cursor: pointer;
+}
+.board-list-selbar {
+  padding: 0;
+}
+.board-list-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.board-list-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.board-list-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 2px 4px;
+  background: var(--bg);
+}
+.board-list-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text-2);
+  font-weight: 600;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.board-list-group-toggle .n {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.board-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 14px;
+  cursor: pointer;
+}
+.board-row:hover {
+  border-color: var(--border-strong);
+}
+.board-row.selecting {
+  user-select: none;
+}
+.board-row.selected {
+  border-color: var(--accent);
+}
+.board-row.selecting.selected {
+  background: var(--accent-soft);
+}
+.board-row .select-cell {
+  margin: -10px 0 -10px -14px;
+}
+.board-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.board-row-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.board-row-title {
+  font-weight: 600;
+  font-size: var(--fs-md);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.board-row-meta {
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+.board-row-flame {
+  display: inline-flex;
+  color: var(--danger);
+}
+.board-row-menu {
+  display: inline-flex;
+}
 .board-lanes {
   flex: 1;
   min-width: 0;
