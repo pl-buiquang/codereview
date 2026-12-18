@@ -1,28 +1,13 @@
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import { useEffect, useMemo } from "react";
 import type { BoardCard as BoardCardT } from "../lib/types";
 import { useSettingsStore, type BoardListGroup, type BoardListSort } from "../lib/settings";
-import { useUIStore } from "../store";
-import { timeAgo } from "../lib/timeAgo";
-import { cardContextKey, useActiveRoutineRuns } from "../lib/routines";
 import { useSelection, type Selection } from "../lib/useSelection";
-import { LANES, LIST_GROUP_LABEL, LIST_SORT_LABEL, groupCards, rowIds, sortCards, uniqueIds, type CardGroup } from "../lib/boardList";
-import {
-  cardTags,
-  confirmDiscardCard,
-  IssueActionsMenu,
-  PrActionsMenu,
-  prRef,
-  prStatus,
-  prStatusLabel,
-  type CardHandlers,
-} from "./BoardCard";
-import { CiBadge, StackBadge, TypeBadge } from "./InboxBadges";
+import { LIST_GROUP_LABEL, LIST_SORT_LABEL, groupCards, rowIds, sortCards, uniqueIds, type CardGroup } from "../lib/boardList";
+import type { CardHandlers } from "./BoardCard";
+import { BoardListCard } from "./BoardListCard";
 import { RepoName } from "./RepoName";
-import { SelectAllBox, SelectCell, SelectModeToggle } from "./SelectMode";
-import { RoutineLaunchModal } from "./routines/RoutineLaunchModal";
+import { SelectAllBox, SelectModeToggle } from "./SelectMode";
 import { Icon } from "./icons";
-
-const stop = (e: MouseEvent) => e.stopPropagation();
 
 export function BoardListView({
   cards,
@@ -30,6 +15,7 @@ export function BoardListView({
   query,
   onQueryChange,
   badgeCards,
+  tags,
   needsActionCard,
   cardProps,
   onSelectionChange,
@@ -40,6 +26,8 @@ export function BoardListView({
   query: string;
   onQueryChange: (q: string) => void;
   badgeCards: { has: (id: string) => boolean };
+  /** Known metadata tags, offered when adding metadata. */
+  tags: string[];
   needsActionCard: (c: BoardCardT) => boolean;
   cardProps: (c: BoardCardT) => CardHandlers;
   /** Called with the selected card ids (unique, in row order) whenever the selection changes,
@@ -147,10 +135,11 @@ export function BoardListView({
                 <GroupHeader group={g} groupBy={groupBy} folded={folded} sel={sel} onToggleFold={() => toggleCollapsed(collapseKey(g))} />
               )}
               {rows.map((card, i) => (
-                <BoardListRow
+                <BoardListCard
                   key={`${g.key}:${card.id}`}
                   card={card}
                   handlers={cardProps(card)}
+                  tags={tags}
                   badgeCounted={badgeCards.has(card.id)}
                   showLane={groupBy !== "lane"}
                   selecting={sel.active}
@@ -207,124 +196,6 @@ function GroupHeader({
         <span className="board-list-group-label">{label}</span>
         <span className="n">{group.rows.length}</span>
       </button>
-    </div>
-  );
-}
-
-function BoardListRow({
-  card,
-  handlers,
-  badgeCounted,
-  showLane,
-  selecting,
-  selected,
-  onToggleSelect,
-}: {
-  card: BoardCardT;
-  handlers: CardHandlers;
-  badgeCounted: boolean;
-  showLane: boolean;
-  selecting: boolean;
-  selected: boolean;
-  onToggleSelect: (shift: boolean) => void;
-}) {
-  const [routinesOpen, setRoutinesOpen] = useState(false);
-  const activeRuns = useActiveRoutineRuns().get(cardContextKey(card));
-  const showRoutineRun = useUIStore((s) => s.showRoutineRun);
-  const status = prStatus(card);
-  const tags = cardTags(card);
-  const lane = LANES.find((l) => l.key === card.lane);
-  const open = () => (handlers.onOpenReview ?? handlers.onOpenGh)();
-  const discard = handlers.onDiscard
-    ? async () => {
-        if (await confirmDiscardCard(card)) handlers.onDiscard?.();
-      }
-    : null;
-
-  return (
-    <div
-      className={`card board-row${selecting ? " selecting" : ""}${selected ? " selected" : ""}`}
-      onClick={(e) => (selecting ? onToggleSelect(e.shiftKey) : open())}
-    >
-      {selecting && <SelectCell checked={selected} label={`Select ${card.repo}#${card.number}`} onToggle={onToggleSelect} />}
-      <div className="board-row-main">
-        <div className="board-row-line">
-          <TypeBadge type={card.type} />
-          {badgeCounted && (
-            <span className="board-row-flame" title="Needs your action">
-              <Icon name="flame" size={12} />
-            </span>
-          )}
-          <span className="board-row-title">{card.title}</span>
-          <span className="board-card-number">
-            <RepoName name={card.repo} />#{card.number}
-          </span>
-        </div>
-        <div className="board-row-line board-row-meta">
-          {card.author_login && <span className="board-row-author">{card.author_login}</span>}
-          {status && <span className={`badge${status === "draft" ? " badge-draft" : ""}`}>{prStatusLabel(status)}</span>}
-          {card.type === "pr" && (
-            <span onClick={stop}>
-              <CiBadge state={card.ci_status ? card.ci_status.toLowerCase() : null} pr={prRef(card)} />
-            </span>
-          )}
-          {card.stack_number != null && (
-            <span onClick={stop}>
-              <StackBadge number={card.stack_number} position={card.stack_position} onClick={handlers.onFilterStack} />
-            </span>
-          )}
-          {showLane && lane && <span className="badge">{lane.label}</span>}
-          {tags.map((t) => (
-            <span key={t} className="badge board-row-tag">
-              {t}
-            </span>
-          ))}
-          {activeRuns && activeRuns.length > 0 && (
-            <button
-              className="badge routine-badge"
-              title={activeRuns.map((r) => `${r.routine_name}: ${r.status}`).join("\n")}
-              onClick={(e) => {
-                e.stopPropagation();
-                showRoutineRun(activeRuns[0].id);
-              }}
-            >
-              ⚙ {activeRuns.length === 1 ? activeRuns[0].routine_name : `${activeRuns.length} routines`}
-            </button>
-          )}
-          <span className="cr-spacer" />
-          <span className="faint" title={`Last updated ${card.updated_at}`}>
-            {timeAgo(card.updated_at)}
-          </span>
-        </div>
-      </div>
-      <span className="board-row-menu" onClick={stop}>
-        {card.type === "pr" && handlers.prActions && (
-          <PrActionsMenu
-            card={card}
-            actions={handlers.prActions}
-            terminal={handlers.terminal}
-            onRoutines={() => setRoutinesOpen(true)}
-            onDiscard={discard}
-          />
-        )}
-        {card.type === "issue" && (
-          <IssueActionsMenu
-            card={card}
-            busy={handlers.busy}
-            terminal={handlers.terminal}
-            onRoutines={() => setRoutinesOpen(true)}
-            onDiscard={discard}
-          />
-        )}
-        {routinesOpen && (
-          <RoutineLaunchModal
-            kind={card.type}
-            id={card.id}
-            title={`${card.repo}#${card.number}`}
-            onClose={() => setRoutinesOpen(false)}
-          />
-        )}
-      </span>
     </div>
   );
 }

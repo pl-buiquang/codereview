@@ -734,6 +734,7 @@ export function BoardView() {
             query={listQuery}
             onQueryChange={setListQuery}
             badgeCards={badgeCards}
+            tags={tags}
             needsActionCard={needsActionCard}
             cardProps={cardProps}
             onSelectionChange={setListSelectedIds}

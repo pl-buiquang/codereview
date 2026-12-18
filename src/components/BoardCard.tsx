@@ -87,7 +87,7 @@ export function cardIsUntagged(card: BoardCardT): boolean {
 
 // Drafts live only in the "in progress" lane (redundant to call out) and
 // "ready" has nothing to flag yet, so only these four get a color.
-const STATUS_BORDER_COLOR: Record<string, string> = {
+export const STATUS_BORDER_COLOR: Record<string, string> = {
   review_required: "var(--info)",
   commented: "var(--warning)",
   approved: "var(--success)",
@@ -565,14 +565,14 @@ export function cardDeepLink(card: Pick<BoardCardT, "repo" | "number">): string 
   return `codereview://board/${card.repo}/${card.number}`;
 }
 
-function copyCardLink(card: BoardCardT) {
+export function copyCardLink(card: BoardCardT) {
   navigator.clipboard.writeText(cardDeepLink(card)).then(
     () => toast.info("Card link copied to clipboard"),
     (e) => toast.error(`Could not copy link: ${String(e)}`),
   );
 }
 
-function copyCardUrl(url: string) {
+export function copyCardUrl(url: string) {
   navigator.clipboard.writeText(url).then(
     () => toast.info("GitHub link copied to clipboard"),
     (e) => toast.error(`Could not copy link: ${String(e)}`),

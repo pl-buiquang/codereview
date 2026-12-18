@@ -12,12 +12,13 @@ import type { CardHandlers } from "./BoardCard";
 import { useSettingsStore } from "../lib/settings";
 
 const onOpenReview = vi.fn();
+const onOpenGh = vi.fn();
 const handlers = (): CardHandlers =>
   ({
     busy: false,
     reviewBusy: false,
     vscodeBusy: false,
-    onOpenGh: vi.fn(),
+    onOpenGh,
     onOpenRepo: vi.fn(),
     onDiscard: null,
     onLinkPr: null,
@@ -31,8 +32,13 @@ const handlers = (): CardHandlers =>
   }) as CardHandlers;
 
 function renderList(cards: BoardCard[], batch = vi.fn()) {
+  renderListWith(cards, batch);
+  return batch;
+}
+
+function renderListWith(cards: BoardCard[], batch = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={qc}>
       <BoardListView
         cards={cards}
@@ -40,13 +46,13 @@ function renderList(cards: BoardCard[], batch = vi.fn()) {
         query=""
         onQueryChange={vi.fn()}
         badgeCards={new Set<string>()}
+        tags={[]}
         needsActionCard={() => false}
         cardProps={handlers}
         onSelectionChange={batch}
       />
     </QueryClientProvider>,
   );
-  return batch;
 }
 
 beforeEach(() => {
@@ -55,11 +61,19 @@ beforeEach(() => {
 });
 
 describe("BoardListView", () => {
-  it("opens the review on row click outside select mode", async () => {
+  it("has the card's buttons and is not clickable as a whole outside select mode", async () => {
+    const { container } = renderListWith([boardCard({ title: "Alpha" })]);
+    await userEvent.click(container.querySelector(".blc-facts")!);
+    expect(onOpenReview).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Review/ }));
+    expect(onOpenReview).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: /Alpha/ }));
+    expect(onOpenGh).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports null while select mode is off", () => {
     const batch = renderList([boardCard({ title: "Alpha" })]);
     expect(batch).toHaveBeenLastCalledWith(null);
-    await userEvent.click(screen.getByText("Alpha"));
-    expect(onOpenReview).toHaveBeenCalledTimes(1);
   });
 
   it("reports an empty selection once select mode is on, and null after leaving it", async () => {
@@ -76,7 +90,8 @@ describe("BoardListView", () => {
     const batch = renderList([both, other]);
     expect(screen.getAllByText("Both")).toHaveLength(2);
     await userEvent.click(screen.getByRole("button", { name: "Select" }));
-    await userEvent.click(screen.getAllByText("Both")[1]);
+    const rows = document.querySelectorAll(".blc-facts");
+    await userEvent.click(rows[2]);
     expect(onOpenReview).not.toHaveBeenCalled();
     const boxes = screen.getAllByRole("checkbox", { name: `Select ${both.repo}#${both.number}` }) as HTMLInputElement[];
     expect(boxes.map((b) => b.checked)).toEqual([true, true]);
