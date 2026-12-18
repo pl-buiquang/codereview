@@ -1,4 +1,4 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import type { BoardCard as BoardCardT } from "../lib/types";
 import { useSettingsStore, type BoardListGroup, type BoardListSort } from "../lib/settings";
 import { useUIStore } from "../store";
@@ -32,7 +32,7 @@ export function BoardListView({
   badgeCards,
   needsActionCard,
   cardProps,
-  batch,
+  onSelectionChange,
 }: {
   /** Cards matching the rail filters, the query and the Done switch. */
   cards: BoardCardT[];
@@ -42,8 +42,8 @@ export function BoardListView({
   badgeCards: { has: (id: string) => boolean };
   needsActionCard: (c: BoardCardT) => boolean;
   cardProps: (c: BoardCardT) => CardHandlers;
-  /** Renders the batch controls for the selected cards (unique, in row order). */
-  batch: (selected: BoardCardT[], clear: () => void) => ReactNode;
+  /** Called with the selected card ids (unique, in row order) whenever the selection changes. */
+  onSelectionChange: (ids: string[]) => void;
 }) {
   const sort = useSettingsStore((s) => s.boardListSort);
   const setSort = useSettingsStore((s) => s.setBoardListSort);
@@ -65,6 +65,11 @@ export function BoardListView({
   const byId = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
   const selectedCards = allIds.filter((id) => sel.selected.has(id)).map((id) => byId.get(id)!);
   const allSelected = allIds.length > 0 && selectedCards.length === allIds.length;
+  const selectionKey = selectedCards.map((c) => c.id).join(",");
+  useEffect(() => {
+    onSelectionChange(selectionKey ? selectionKey.split(",") : []);
+  }, [selectionKey]);
+  useEffect(() => () => onSelectionChange([]), []);
 
   let rowIndex = 0;
   return (
@@ -120,12 +125,9 @@ export function BoardListView({
             {selectedCards.length > 0 ? `${selectedCards.length} selected` : "Select all"}
           </label>
           {selectedCards.length > 0 && (
-            <>
-              {batch(selectedCards, sel.clear)}
-              <button className="btn btn-sm btn-ghost" onClick={sel.clear}>
-                Clear
-              </button>
-            </>
+            <button className="btn btn-sm btn-ghost" onClick={sel.clear}>
+              Clear
+            </button>
           )}
         </div>
       )}

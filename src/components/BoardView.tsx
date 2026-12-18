@@ -97,6 +97,7 @@ export function BoardView() {
   const setViewMode = useSettingsStore((s) => s.setBoardViewMode);
   const listIncludeDone = useSettingsStore((s) => s.boardListIncludeDone);
   const [listQuery, setListQuery] = useState("");
+  const [listSelectedIds, setListSelectedIds] = useState<string[]>([]);
   const [batchRoutineCards, setBatchRoutineCards] = useState<BoardCardT[] | null>(null);
   const aiOff = useAiDisabledReason();
 
@@ -394,6 +395,8 @@ export function BoardView() {
   const listCards =
     viewMode === "list" ? filtered.filter((c) => (listIncludeDone || c.lane !== "done") && matchesQuery(c, listQuery)) : filtered;
   const visibleIds = new Set(listCards.map((c) => c.id));
+  const listSelectedSet = new Set(listSelectedIds);
+  const listSelection = viewMode === "list" ? listCards.filter((c) => listSelectedSet.has(c.id)) : [];
   const visibleIdList = [...visibleIds];
   useSyncScope("board", onHome, visibleIdList);
 
@@ -565,17 +568,19 @@ export function BoardView() {
                 className={`seg-item${viewMode === "kanban" ? " on" : ""}`}
                 aria-pressed={viewMode === "kanban"}
                 title="Kanban view (⌘L to switch)"
+                aria-label="Kanban view"
                 onClick={() => setViewMode("kanban")}
               >
-                <Icon name="board" size={13} /> Kanban
+                <Icon name="board" size={14} />
               </button>
               <button
                 className={`seg-item${viewMode === "list" ? " on" : ""}`}
                 aria-pressed={viewMode === "list"}
                 title="List view (⌘L to switch)"
+                aria-label="List view"
                 onClick={() => setViewMode("list")}
               >
-                <Icon name="menu" size={13} /> List
+                <Icon name="menu" size={14} />
               </button>
             </div>
             <button
@@ -614,8 +619,31 @@ export function BoardView() {
                 <Icon name="chev" size={13} style={{ transform: monitorLogOpen ? "rotate(180deg)" : undefined }} />
               )}
             </button>
-            {viewMode === "kanban" &&
-              batchMenu("Act on the PRs matching the current filters", `Batch (${batchCards.length})`, batchItems, "filtered PRs", batchCards.length)}
+            {viewMode === "kanban"
+              ? batchMenu("Act on the PRs matching the current filters", `Batch (${batchCards.length})`, batchItems, "filtered PRs", batchCards.length)
+              : batchMenu(
+                  listSelection.length > 0 ? "Act on the selected cards" : "Select cards in the list to act on them",
+                  `Batch (${listSelection.length})`,
+                  batchItemsFor(listSelection),
+                  "selected cards",
+                  listSelection.length,
+                  (close) => (
+                    <>
+                      <hr className="btn-split-menu-separator" />
+                      <button
+                        role="menuitem"
+                        disabled={aiOff != null}
+                        title={aiOff ?? "Run one routine on every selected card it fits"}
+                        onClick={() => {
+                          close();
+                          setBatchRoutineCards(listSelection);
+                        }}
+                      >
+                        Run routine… ({listSelection.length})
+                      </button>
+                    </>
+                  ),
+                )}
             <button className="btn" onClick={() => setShowTrackDialog(true)}>
               <Icon name="plus" size={13} /> Track
             </button>
@@ -702,32 +730,7 @@ export function BoardView() {
             badgeCards={badgeCards}
             needsActionCard={needsActionCard}
             cardProps={cardProps}
-            batch={(selected) => {
-              const prs = selected.filter((c) => c.type === "pr" && c.state === "open");
-              return batchMenu(
-                "Act on the selected cards",
-                `Batch (${selected.length})`,
-                batchItemsFor(prs),
-                "selected cards",
-                selected.length,
-                (close) => (
-                  <>
-                    <hr className="btn-split-menu-separator" />
-                    <button
-                      role="menuitem"
-                      disabled={aiOff != null}
-                      title={aiOff ?? "Run one routine on every selected card it fits"}
-                      onClick={() => {
-                        close();
-                        setBatchRoutineCards(selected);
-                      }}
-                    >
-                      Run routine… ({selected.length})
-                    </button>
-                  </>
-                ),
-              );
-            }}
+            onSelectionChange={setListSelectedIds}
           />
         ) : (
         <div className="board-lanes">

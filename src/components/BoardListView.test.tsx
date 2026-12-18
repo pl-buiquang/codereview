@@ -30,7 +30,7 @@ const handlers = (): CardHandlers =>
     prActions: null,
   }) as CardHandlers;
 
-function renderList(cards: BoardCard[], batch = vi.fn(() => null)) {
+function renderList(cards: BoardCard[], batch = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -42,7 +42,7 @@ function renderList(cards: BoardCard[], batch = vi.fn(() => null)) {
         badgeCards={new Set<string>()}
         needsActionCard={() => false}
         cardProps={handlers}
-        batch={batch}
+        onSelectionChange={batch}
       />
     </QueryClientProvider>,
   );
@@ -72,7 +72,7 @@ describe("BoardListView", () => {
     const boxes = screen.getAllByRole("checkbox", { name: `Select ${both.repo}#${both.number}` }) as HTMLInputElement[];
     expect(boxes.map((b) => b.checked)).toEqual([true, true]);
     expect(screen.getByText("1 selected")).toBeTruthy();
-    expect(batch).toHaveBeenLastCalledWith([both], expect.any(Function));
+    expect(batch).toHaveBeenLastCalledWith([both.id]);
   });
 
   it("selects a whole group from its header, counting unique cards", async () => {
@@ -83,7 +83,7 @@ describe("BoardListView", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "Select all in api" }));
     expect(screen.getByText("2 selected")).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: "Select all in ui" }) as HTMLInputElement).checked).toBe(true);
-    expect(batch).toHaveBeenLastCalledWith([both, other], expect.any(Function));
+    expect(batch).toHaveBeenLastCalledWith([both.id, other.id]);
   });
 
   it("hides a collapsed group's rows but keeps its count", async () => {
