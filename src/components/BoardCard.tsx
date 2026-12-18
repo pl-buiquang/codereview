@@ -804,7 +804,7 @@ export function BoardCard({
           {showLinkForm && (
             <form className="board-link-form" onSubmit={submitLink}>
               <input
-                className="input"
+                className="input input-sm"
                 placeholder="PR URL or owner/repo#n"
                 value={linkInput}
                 onChange={(e) => setLinkInput(e.target.value)}
