@@ -1082,6 +1082,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
         collapsed={prDetailsCollapsed}
         togglePrDetails={togglePrDetails}
         imageFileCount={imageFileCount}
+        diffEmpty={diffQuery.data != null && diffQuery.data.trim() === ""}
       />
 
       <div
@@ -1451,8 +1452,10 @@ function ReviewHeader({
   collapsed,
   togglePrDetails,
   imageFileCount,
+  diffEmpty,
 }: {
   collapsed: boolean;
+  diffEmpty: boolean;
   togglePrDetails: () => void;
   /** PNG/JPEG/SVG files the diff changes. */
   imageFileCount: number;
@@ -1674,18 +1677,18 @@ function ReviewHeader({
     enabled: review.since_head_sha != null,
   });
   const updatePin = useMutation({
-    mutationFn: () => api.updateReviewPin(review.id),
-    onSuccess: (r) => {
+    mutationFn: (_opts?: { auto: boolean }) => api.updateReviewPin(review.id),
+    onSuccess: (r, opts) => {
       queryClient.invalidateQueries({ queryKey: ["review", review.id] });
       queryClient.invalidateQueries({ queryKey: liveKey });
       queryClient.invalidateQueries({ queryKey: ["reviews"] });
       if (!r.moved) {
-        toast.info("Review is already on the latest commits.");
+        if (!opts?.auto) toast.info("Review is already on the latest commits.");
         return;
       }
       const { reanchored, lost, relocated } = r.reanchor;
       (lost ? toast.warning : toast.info)(
-        `Review updated to the latest commits.${reanchored ? ` ${reanchored} comment${reanchored === 1 ? "" : "s"} moved${relocated ? ` (${relocated} found by content)` : ""}.` : ""}${lost ? ` ${lost} could not follow and are marked outdated.` : ""}`,
+        `${opts?.auto ? "Diff was empty: " : ""}Review updated to the latest commits.${reanchored ? ` ${reanchored} comment${reanchored === 1 ? "" : "s"} moved${relocated ? ` (${relocated} found by content)` : ""}.` : ""}${lost ? ` ${lost} could not follow and are marked outdated.` : ""}`,
       );
     },
     onError: (e) => toast.error(`Update review failed:\n${String(e)}`),
@@ -1936,6 +1939,16 @@ function ReviewHeader({
       })
       .catch(() => {});
   }, [prHeadMoved, untouchedDraft, prHead, review.id, queryClient]);
+  const emptyDiffPinned = useRef<string | null>(null);
+  const liveHead = prHead ?? live?.liveHeadSha ?? null;
+  const emptyDiffKey = liveHead == null ? null : `${live?.liveBaseSha ?? ""}:${liveHead}`;
+  const autoUpdateEmpty =
+    isDraft && diffEmpty && pinMoved && !(prHeadMoved && untouchedDraft) && !updatePin.isPending;
+  useEffect(() => {
+    if (!autoUpdateEmpty || emptyDiffKey == null || emptyDiffPinned.current === emptyDiffKey) return;
+    emptyDiffPinned.current = emptyDiffKey;
+    updatePin.mutate({ auto: true });
+  }, [autoUpdateEmpty, emptyDiffKey, updatePin]);
   const movedLabel = newCommitsLabel(live, review.head_sha);
   const prUrl =
     isPr && detail.remote_owner && detail.remote_name && target.github_pr_number != null
