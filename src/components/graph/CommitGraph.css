@@ -5,7 +5,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--bg);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 
 .cg-canvas {
@@ -60,7 +60,7 @@
   background: var(--surface-2);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

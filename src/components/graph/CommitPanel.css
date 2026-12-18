@@ -9,7 +9,7 @@
 
 .cp-subject {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--text);
   word-break: break-word;
@@ -50,7 +50,7 @@
   width: 64px;
   flex: none;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
 }
 
@@ -69,7 +69,7 @@
   gap: var(--sp-1);
   padding: 0 var(--sp-1);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--accent);
   background: none;
   border: 1px solid transparent;
@@ -88,7 +88,7 @@
   justify-content: space-between;
   gap: var(--sp-2);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
@@ -141,7 +141,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-ident);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .cp-numstat {
@@ -149,7 +149,7 @@
   gap: var(--sp-1);
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .cp-numstat .add {
@@ -165,7 +165,7 @@
   width: 16px;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   border-radius: var(--radius-s);
 }
@@ -196,7 +196,7 @@
 
 .cp-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .diff-preview {
@@ -223,12 +223,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-ident);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 .dp-kind {
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
 }
 
@@ -242,7 +242,7 @@
   color: var(--text-2);
   font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 
 .dp-close {
@@ -284,7 +284,7 @@
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
 }

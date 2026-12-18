@@ -7,7 +7,7 @@
   background: var(--danger-soft);
 }
 .eval-verdict {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--text-2);
   overflow: hidden;
   display: -webkit-box;
@@ -17,7 +17,7 @@
 .eval-runs {
   border-collapse: collapse;
   margin: 8px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .eval-runs td {
   padding: 3px 12px 3px 0;
@@ -31,6 +31,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }

@@ -9,7 +9,7 @@
   border-radius: var(--radius-l);
   background: var(--surface);
   box-shadow: var(--shadow-pop);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ci-popover-head {
   display: flex;
@@ -62,7 +62,7 @@
 .ci-group-toggle {
   padding: 6px 10px 2px;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
 }
 .ci-group-toggle {
@@ -119,7 +119,7 @@
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-3);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
 }
 .ci-check-dur {
   margin-left: auto;
