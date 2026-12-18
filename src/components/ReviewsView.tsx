@@ -272,17 +272,17 @@ export function ReviewsView() {
           onOldLocal={cleanUpOldLocal}
         />
         <button
-          className="btn btn-sm"
+          className="btn"
           title="Import a review from a JSON file"
           disabled={importReview.isPending}
           onClick={() => importReview.mutate()}
         >
-          <Icon name="upload" size={14} />
+          <Icon name="upload" size={13} />
           Import
         </button>
         <label className="sort-control">
           Sort
-          <select className="sort-select" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+          <select className="select" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
             {SORTS.map((s) => (
               <option key={s.key} value={s.key}>
                 {s.label}
@@ -413,12 +413,12 @@ function CleanUpButton({
 
   return (
     <div ref={ref} className="btn-split">
-      <button className="btn btn-sm" title="Delete reviews of merged or closed PRs" disabled={busy} onClick={onClosedPrs}>
-        <Icon name="archive" size={14} />
+      <button className="btn" title="Delete reviews of merged or closed PRs" disabled={busy} onClick={onClosedPrs}>
+        <Icon name="archive" size={13} />
         {busy ? "Checking…" : "Clean up"}
       </button>
       <button
-        className="btn btn-sm"
+        className="btn"
         disabled={busy}
         title="More clean up options"
         aria-label="More clean up options"

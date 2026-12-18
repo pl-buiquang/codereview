@@ -6543,13 +6543,6 @@ input[type="range"] {
   align-items: center;
   gap: 8px;
 }
-.worktrees-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
-}
 .worktrees-verdict {
   flex: none;
   width: 118px;

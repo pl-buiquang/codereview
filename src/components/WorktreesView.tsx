@@ -216,14 +216,15 @@ export function WorktreesView() {
                   : "Not scanned yet — press Scan to fetch and check every repository's worktrees"}
           </p>
         </div>
+        <div className="cr-spacer" />
         <div className="worktrees-head-actions">
-          <label className="worktrees-toggle">
+          <label className="input sessions-toggle">
             <input type="checkbox" checked={showKept} onChange={(e) => setShowKept(e.target.checked)} /> Show active
           </label>
-          <button className="btn btn-sm" disabled={scanning} onClick={rescan}>
+          <button className="btn" disabled={scanning} onClick={rescan}>
             <Icon name="refresh" size={13} /> {scanning ? "Scanning…" : "Scan"}
           </button>
-          <button className="btn btn-sm btn-primary" disabled={scanning || actionable === 0} onClick={runCleanup}>
+          <button className="btn btn-primary" disabled={scanning || actionable === 0} onClick={runCleanup}>
             <Icon name="trash" size={13} /> Clean up
           </button>
         </div>
