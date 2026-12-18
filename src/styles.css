@@ -254,6 +254,9 @@ button:hover {
 .chip.bad {
   color: var(--danger);
 }
+.chip.bad svg {
+  margin-top: 2px;
+}
 .chip.warn {
   color: var(--warning);
 }
@@ -5860,9 +5863,21 @@ input[type="range"] {
   font-size: var(--fs-xs);
   color: var(--text-2);
 }
-.blc-facts .board-card-reviewers {
+.blc-facts > * {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  line-height: 16px;
+}
+.blc-facts > .board-card-reviewers {
+  display: block;
   margin-bottom: 0;
   max-width: 320px;
+  line-height: 18px;
+  font-size: var(--fs-xs);
+}
+.blc-facts > .cr-spacer {
+  height: auto;
 }
 .blc-meta {
   display: flex;
@@ -6194,7 +6209,25 @@ input[type="range"] {
   align-items: center;
   gap: 6px;
   font-size: var(--fs-xs);
+  line-height: 16px;
   color: var(--text-2);
+}
+.board-meta-row > svg {
+  display: block;
+  flex: none;
+}
+.board-meta-row button {
+  font-size: inherit;
+  line-height: inherit;
+}
+.board-meta-row .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 4px;
+}
+.board-meta-row .btn-icon svg {
+  display: block;
 }
 .board-meta-value {
   flex: 1;

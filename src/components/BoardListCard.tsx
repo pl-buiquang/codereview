@@ -221,11 +221,11 @@ export function BoardListCard({
         </div>
 
         <div className="blc-facts">
+          {showLane && lane && <span className="badge">{lane.label}</span>}
           <button className="board-card-link board-card-repo" onClick={onOpenRepo} title="Open repository">
             <RepoName name={card.repo} />
           </button>
           {card.author_login && <span className="blc-author">{card.author_login}</span>}
-          {showLane && lane && <span className="badge">{lane.label}</span>}
           {card.type === "pr" && (
             <>
               <CiBadge state={card.ci_status ? card.ci_status.toLowerCase() : null} pr={prRef(card)} />
