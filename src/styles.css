@@ -2780,10 +2780,15 @@ tr.kb-focus {
   flex-direction: column;
   gap: 24px;
 }
-.settings-section-narrow {
+.settings-section {
   width: 100%;
-  max-width: 640px;
+  max-width: 760px;
   margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.settings-section-narrow {
   display: flex;
   flex-direction: column;
   gap: 24px;

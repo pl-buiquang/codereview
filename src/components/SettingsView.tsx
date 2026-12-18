@@ -922,13 +922,15 @@ export function SettingsView() {
         </nav>
 
         <div className="settings-content">
-          {section === "general" && <GeneralSection />}
-          {section === "theme" && <ThemeSection />}
-          {section === "shortcuts" && <ShortcutsSection />}
-          {section === "ai" && <AiSection />}
-          {section === "cli" && <CliSection />}
-          {section === "usage" && <UsageSection />}
-          {section === "logs" && <LogsSection />}
+          <div className="settings-section">
+            {section === "general" && <GeneralSection />}
+            {section === "theme" && <ThemeSection />}
+            {section === "shortcuts" && <ShortcutsSection />}
+            {section === "ai" && <AiSection />}
+            {section === "cli" && <CliSection />}
+            {section === "usage" && <UsageSection />}
+            {section === "logs" && <LogsSection />}
+          </div>
         </div>
       </div>
     </section>
