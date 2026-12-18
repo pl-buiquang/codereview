@@ -4150,7 +4150,7 @@ tr.search-current {
   overflow: hidden;
 }
 .cr-rail {
-  width: 196px;
+  width: var(--rail-w);
   flex: none;
   padding: 16px 8px 16px 24px;
   overflow-y: auto;
@@ -4471,7 +4471,7 @@ tr.search-current {
   align-items: center;
   gap: 8px;
   min-height: 28px;
-  padding: 0 14px;
+  padding: 0;
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
@@ -5692,8 +5692,12 @@ input[type="range"] {
 }
 
 /* Kanban board */
+.board-pagehead-title {
+  flex: none;
+  width: calc(var(--rail-w) + 6px);
+  min-width: max-content;
+}
 .board-view-toggle {
-  align-self: center;
   box-sizing: border-box;
   height: var(--ctl-h-md);
   border-color: var(--border-strong);
@@ -5730,9 +5734,6 @@ input[type="range"] {
 }
 .board-list-done {
   cursor: pointer;
-}
-.board-list-selbar {
-  padding: 0;
 }
 .board-list-body {
   flex: 1;

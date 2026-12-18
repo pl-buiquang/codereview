@@ -559,7 +559,7 @@ export function BoardView() {
   return (
     <section className="cr-main">
       <header className="cr-pagehead">
-        <div>
+        <div className="board-pagehead-title">
           <h1 className="cr-h1">Board</h1>
         </div>
         <div className="seg board-view-toggle" role="group" aria-label="Board view">

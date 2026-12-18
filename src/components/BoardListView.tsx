@@ -115,7 +115,7 @@ export function BoardListView({
       </div>
 
       {sel.active && allIds.length > 0 && (
-        <div className="rev-selbar board-list-selbar">
+        <div className="rev-selbar">
           <label className="rev-selbar-all">
             <SelectAllBox
               label="Select all listed cards"
