@@ -8,6 +8,7 @@ import {
   BOARD_BADGE_KIND_OPTIONS,
   DEFAULT_BOARD_BADGE_KINDS,
   parseRepoBasePaths,
+  useAiDisabledReason,
   useSettingsStore,
 } from "../lib/settings";
 import { useSyncNow, useSyncScope } from "../lib/sync";
@@ -38,6 +39,7 @@ import { Icon } from "./icons";
 import { SyncButton } from "./SyncButton";
 import { LANES, STATUS_ORDER, matchesQuery, stackKey } from "../lib/boardList";
 import { BoardListView } from "./BoardListView";
+import { BatchRoutineModal } from "./routines/BatchRoutineModal";
 import { batchItemsFor, runBoardBatch } from "../lib/boardBatch";
 
 const CI_ORDER: Record<string, number> = {
@@ -95,6 +97,8 @@ export function BoardView() {
   const setViewMode = useSettingsStore((s) => s.setBoardViewMode);
   const listIncludeDone = useSettingsStore((s) => s.boardListIncludeDone);
   const [listQuery, setListQuery] = useState("");
+  const [batchRoutineCards, setBatchRoutineCards] = useState<BoardCardT[] | null>(null);
+  const aiOff = useAiDisabledReason();
 
   const boardQuery = useQuery({ queryKey: ["board"], queryFn: api.boardList });
   const badgeCards = useBoardBadgeCards();
@@ -700,7 +704,29 @@ export function BoardView() {
             cardProps={cardProps}
             batch={(selected) => {
               const prs = selected.filter((c) => c.type === "pr" && c.state === "open");
-              return batchMenu("Act on the selected cards", `Batch (${selected.length})`, batchItemsFor(prs), "selected cards", selected.length);
+              return batchMenu(
+                "Act on the selected cards",
+                `Batch (${selected.length})`,
+                batchItemsFor(prs),
+                "selected cards",
+                selected.length,
+                (close) => (
+                  <>
+                    <hr className="btn-split-menu-separator" />
+                    <button
+                      role="menuitem"
+                      disabled={aiOff != null}
+                      title={aiOff ?? "Run one routine on every selected card it fits"}
+                      onClick={() => {
+                        close();
+                        setBatchRoutineCards(selected);
+                      }}
+                    >
+                      Run routine… ({selected.length})
+                    </button>
+                  </>
+                ),
+              );
             }}
           />
         ) : (
@@ -779,6 +805,7 @@ export function BoardView() {
       </div>
 
       {showTrackDialog && <TrackPrDialog onClose={() => setShowTrackDialog(false)} />}
+      {batchRoutineCards && <BatchRoutineModal cards={batchRoutineCards} onClose={() => setBatchRoutineCards(null)} />}
     </section>
   );
 }
