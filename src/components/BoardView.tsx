@@ -380,7 +380,7 @@ export function BoardView() {
   const matches = (c: BoardCardT, skip?: "repo" | "author" | "status" | "ci" | "merge" | "stack" | "tags") => {
     if (skip !== "repo" && effRepos.length > 0 && !effRepos.includes(c.repo)) return false;
     if (skip !== "author" && effAuthors.length > 0 && !effAuthors.includes(c.author_login ?? "")) return false;
-    if (skip !== "status" && effStatus && c.type === "pr" && prStatus(c) !== effStatus) return false;
+    if (skip !== "status" && effStatus && prStatus(c) !== effStatus) return false;
     if (skip !== "ci" && effCi && ciStatus(c) !== effCi) return false;
     if (skip !== "merge" && effMerge && !mergeFacets(c).includes(effMerge)) return false;
     if (needsAction && !needsActionCard(c)) return false;
