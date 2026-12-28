@@ -362,6 +362,7 @@ pub fn run() {
             commands::repo::set_repository_friendly_name,
             commands::repo::add_repository_tag,
             commands::repo::remove_repository_tag,
+            commands::repo::set_repositories_watch,
             commands::focus::focus_hunks,
             commands::focus::get_focus,
             commands::focus::set_focus_plan,

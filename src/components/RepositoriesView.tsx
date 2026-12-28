@@ -10,6 +10,7 @@ import { Icon } from "./icons";
 import { useSettingsStore, parseRepoBasePaths } from "../lib/settings";
 import { FilterRail, MultiFilterList } from "./RailFilters";
 import { TagFilter } from "./TagFilter";
+import { useSetRepoWatch } from "../lib/repoWatch";
 
 const NO_ORG = "__none__";
 
@@ -160,6 +161,8 @@ export function RepositoriesView() {
     onError: (err) => toast.error(`Could not remove tag:\n${String(err)}`),
   });
 
+  const setWatch = useSetRepoWatch();
+
   const repos = useMemo(() => reposQuery.data ?? [], [reposQuery.data]);
   const hasRemoteOnly = repos.some((r) => !r.local_path);
   const needle = search.trim().toLowerCase();
@@ -180,6 +183,9 @@ export function RepositoriesView() {
     }
     return true;
   });
+  const watchable = visibleRepos.filter((r) => r.remote_owner && r.remote_name);
+  const toWatch = watchable.filter((r) => !r.watch_open_prs).map((r) => r.id);
+  const toUnwatch = watchable.filter((r) => r.watch_open_prs).map((r) => r.id);
 
   return (
     <section className="cr-main">
@@ -207,6 +213,26 @@ export function RepositoriesView() {
               if (e.key === "Escape") setSearch("");
             }}
           />
+        )}
+        {watchable.length > 0 && (
+          <div className="repo-watch-bulk" role="group" aria-label="Watch open PRs of the listed repositories">
+            <button
+              className="btn"
+              disabled={toWatch.length === 0 || setWatch.isPending}
+              onClick={() => setWatch.mutate({ ids: toWatch, on: true })}
+              title="Watch the open PRs of every listed repository: they show in the Inbox as unrequested"
+            >
+              <Icon name="eye" size={12} /> Watch all
+            </button>
+            <button
+              className="btn"
+              disabled={toUnwatch.length === 0 || setWatch.isPending}
+              onClick={() => setWatch.mutate({ ids: toUnwatch, on: false })}
+              title="Stop watching the open PRs of every listed repository"
+            >
+              Unwatch all
+            </button>
+          </div>
         )}
         {hasRemoteOnly && (
           <button
@@ -280,6 +306,24 @@ export function RepositoriesView() {
                 >
                   Link
                 </button>
+              )}
+              {repo.remote_owner && repo.remote_name && (
+                <label
+                  className="cr-switch repo-row-watch"
+                  title="Show this repo's open PRs in the Inbox as unrequested, even when nobody requested your review"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label={`Watch open PRs of ${repoLabel(repo)}`}
+                    checked={repo.watch_open_prs}
+                    disabled={setWatch.isPending}
+                    onChange={(e) => setWatch.mutate({ ids: [repo.id], on: e.target.checked })}
+                  />
+                  <span className="cr-switch-track" aria-hidden />
+                  <span>Watch</span>
+                </label>
               )}
               <button
                 className="btn-icon"

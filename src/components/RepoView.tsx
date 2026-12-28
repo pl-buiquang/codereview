@@ -15,6 +15,7 @@ import { githubPrUrl } from "../lib/githubUrl";
 import { useUIStore } from "../store";
 import type { PrSummary, Repository, ReviewSummary } from "../lib/types";
 import { statusLabel, statusBadgeClass } from "../lib/status";
+import { useSetRepoWatch } from "../lib/repoWatch";
 
 type Tab = "graph" | "prs" | "reviews";
 
@@ -100,6 +101,7 @@ export function RepoView({ repo }: { repo: Repository }) {
   });
 
   const fullName = repoLabel(repo);
+  const setWatch = useSetRepoWatch();
 
   const startEditingName = () => {
     setNameDraft(repoDisplayName(repo));
@@ -177,6 +179,22 @@ export function RepoView({ repo }: { repo: Repository }) {
           </button>
         )}
         {repo.local_path && <NewSessionMenu repo={repo} localPath={repo.local_path} />}
+        {repo.remote_owner && repo.remote_name && (
+          <label
+            className="cr-switch repo-watch-toggle"
+            title="Show this repo's open PRs in the Inbox as unrequested, even when nobody requested your review"
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              checked={repo.watch_open_prs}
+              disabled={setWatch.isPending}
+              onChange={(e) => setWatch.mutate({ ids: [repo.id], on: e.target.checked })}
+            />
+            <span className="cr-switch-track" aria-hidden />
+            <span>Watch open PRs</span>
+          </label>
+        )}
       </header>
 
       <div className="cr-tabs">

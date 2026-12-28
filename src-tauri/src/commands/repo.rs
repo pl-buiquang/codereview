@@ -163,6 +163,43 @@ pub fn remove_repository_tags_impl(conn: &Connection, ids: &[i64], tag: &str) ->
     Ok(())
 }
 
+/// `owner/name` of the registered repos whose open PRs discovery searches.
+pub fn watched_repos(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT remote_owner || '/' || remote_name FROM repository
+         WHERE watch_open_prs = 1 AND registered_at IS NOT NULL
+           AND remote_owner IS NOT NULL AND remote_name IS NOT NULL
+         ORDER BY remote_owner, remote_name",
+    )?;
+    let repos = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(repos)
+}
+
+pub fn set_repositories_watch_impl(conn: &Connection, ids: &[i64], on: bool) -> AppResult<()> {
+    ensure_repositories_exist(conn, ids)?;
+    for id in ids {
+        conn.execute(
+            "UPDATE repository SET watch_open_prs = ?1 WHERE id = ?2 AND remote_owner IS NOT NULL",
+            params![on as i64, id],
+        )?;
+        if !on {
+            conn.execute(
+                "DELETE FROM item_reasons WHERE reason = 'watch'
+                   AND item_id IN (SELECT node_id FROM gh_pr WHERE repo_id = ?1)",
+                params![id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_repositories_watch(ids: Vec<i64>, on: bool, db: State<Db>) -> AppResult<()> {
+    set_repositories_watch_impl(&db.0.lock().unwrap(), &ids, on)
+}
+
 #[tauri::command]
 pub fn add_repository_tag(repo_id: i64, tag: String, db: State<Db>) -> AppResult<Repository> {
     let conn = db.0.lock().unwrap();

@@ -1,7 +1,7 @@
 import { timeAgo } from "../lib/timeAgo";
 import type { InboxItem } from "../lib/types";
 import { ArchiveButton } from "./ArchiveButton";
-import { ArtifactsBadge, BotBadge, CiBadge, ReasonBadge, StaleBadge, StatusPill, TypeBadge } from "./InboxBadges";
+import { ArtifactsBadge, BotBadge, CiBadge, ReasonBadge, StaleBadge, StatusPill, TypeBadge, UnrequestedBadge } from "./InboxBadges";
 import { RepoName } from "./RepoName";
 import { Icon } from "./icons";
 
@@ -86,9 +86,12 @@ export function InboxItemRow({
         </a>
 
         <div className="pr-checks">
-          {item.reasons.map((r, i) => (
-            <ReasonBadge key={i} reason={r.reason} detail={r.detail} />
-          ))}
+          {item.reasons
+            .filter((r) => r.reason !== "watch")
+            .map((r, i) => (
+              <ReasonBadge key={i} reason={r.reason} detail={r.detail} />
+            ))}
+          {item.unrequested && <UnrequestedBadge />}
           {unviewed && (
             <span className="chip accent" title="Counts in the Inbox badge until marked read, tracked, reviewed or archived">
               unread

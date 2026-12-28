@@ -13,6 +13,8 @@ const autoLinkRepos = vi.fn();
 const addRepositoryTag = vi.fn();
 const removeRepositoryTag = vi.fn();
 const pickFolder = vi.fn();
+const setRepositoriesWatch = vi.fn();
+const syncNow = vi.fn();
 vi.mock("../lib/api", () => ({
   api: {
     listRepositories: () => listRepositories(),
@@ -22,6 +24,8 @@ vi.mock("../lib/api", () => ({
     autoLinkRepos: (paths: string[]) => autoLinkRepos(paths),
     addRepositoryTag: (id: number, t: string) => addRepositoryTag(id, t),
     removeRepositoryTag: (id: number, t: string) => removeRepositoryTag(id, t),
+    setRepositoriesWatch: (ids: number[], on: boolean) => setRepositoriesWatch(ids, on),
+    syncNow: (...a: unknown[]) => syncNow(...a),
   },
   pickFolder: () => pickFolder(),
 }));
@@ -43,6 +47,7 @@ const repo = (over: Partial<Repository> = {}): Repository => ({
   added_at: "2026-01-01",
   friendly_name: null,
   registered_at: "2026-01-01",
+  watch_open_prs: false,
   tags: [],
   ...over,
 });
@@ -64,6 +69,8 @@ beforeEach(() => {
     openRepoIds: [],
   });
   listRepositories.mockResolvedValue([]);
+  setRepositoriesWatch.mockResolvedValue(undefined);
+  syncNow.mockResolvedValue({});
 });
 
 describe("RepositoriesView", () => {
@@ -81,6 +88,37 @@ describe("RepositoriesView", () => {
 
     expect(await screen.findByText("acme/widget")).toBeInTheDocument();
     expect(screen.getByText("localonly")).toBeInTheDocument();
+  });
+
+  it("watches a repo from its row without opening it, and only repos with a remote", async () => {
+    const user = userEvent.setup();
+    listRepositories.mockResolvedValue([
+      repo({ id: 1, remote_owner: "acme", remote_name: "widget" }),
+      repo({ id: 2, local_path: "/home/me/localonly" }),
+    ]);
+    renderHome();
+
+    const toggles = await screen.findAllByRole("switch");
+    expect(toggles).toHaveLength(1);
+    await user.click(screen.getByRole("switch", { name: /Watch open PRs of acme\/widget/ }));
+    await waitFor(() => expect(setRepositoriesWatch).toHaveBeenCalledWith([1], true));
+    await waitFor(() => expect(syncNow).toHaveBeenCalledWith("inbox", "forced", []));
+    expect(useUIStore.getState().homeRepoId).toBeNull();
+  });
+
+  it("watches every listed unwatched repo at once", async () => {
+    const user = userEvent.setup();
+    listRepositories.mockResolvedValue([
+      repo({ id: 1, remote_owner: "acme", remote_name: "widget" }),
+      repo({ id: 2, local_path: "/home/me/gadget", remote_owner: "acme", remote_name: "gadget", watch_open_prs: true }),
+      repo({ id: 3, local_path: "/home/me/gizmo", remote_owner: "acme", remote_name: "gizmo" }),
+    ]);
+    renderHome();
+
+    await user.click(await screen.findByRole("button", { name: /Watch all/ }));
+    await waitFor(() => expect(setRepositoriesWatch).toHaveBeenCalledWith([1, 3], true));
+    await user.click(screen.getByRole("button", { name: /Unwatch all/ }));
+    await waitFor(() => expect(setRepositoriesWatch).toHaveBeenCalledWith([2], false));
   });
 
   it("opens the repo inside the home tab on click", async () => {

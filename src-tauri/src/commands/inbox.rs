@@ -75,12 +75,15 @@ const ITEM_VIEW: &str = concat!(
         e.state AS inbox_state, e.archive_cause, COALESCE(e.state_at, e.first_seen_at) AS state_at,
         e.first_seen_at, e.viewed_at, e.forgotten_at, COALESCE(u.is_bot, 0) AS author_is_bot,
         CASE WHEN e.state = 'new'
-              AND EXISTS (SELECT 1 FROM item_reasons x WHERE x.item_id = e.id)
+              AND EXISTS (SELECT 1 FROM item_reasons x WHERE x.item_id = e.id AND x.reason != 'watch')
               AND NOT EXISTS (SELECT 1 FROM item_reasons x
                               WHERE x.item_id = e.id AND x.missed_runs < ",
     lapse_misses!(),
     ")
              THEN 1 ELSE 0 END AS stale,
+        CASE WHEN EXISTS (SELECT 1 FROM item_reasons x WHERE x.item_id = e.id)
+              AND NOT EXISTS (SELECT 1 FROM item_reasons x WHERE x.item_id = e.id AND x.reason != 'watch')
+             THEN 1 ELSE 0 END AS unrequested,
         COALESCE(p.fetched_at, i.fetched_at, e.first_seen_at) AS last_refreshed,
         (SELECT COUNT(*) FROM gh_pr_artifact a WHERE a.pr_id = e.id) AS artifact_count
     FROM inbox_entry e
@@ -95,6 +98,15 @@ const ITEM_VIEW: &str = concat!(
 /// My own PRs are on the Board already, so they are never queued.
 const NOT_MY_PR: &str =
     "NOT (type = 'pr' AND id IN (SELECT item_id FROM item_reasons WHERE reason = 'author'))";
+
+/// Has a reason to be listed: any reason but `watch` (a lapsed one shows as
+/// stale), or a `watch` reason that hasn't lapsed. A watch-only item whose
+/// search stopped finding it, or whose repo was unwatched, drops out.
+const LISTABLE: &str = concat!(
+    "id IN (SELECT item_id FROM item_reasons WHERE reason != 'watch' OR missed_runs < ",
+    lapse_misses!(),
+    ")"
+);
 
 /// Record a surfaced item. Its triage state is kept: a reopened item stays
 /// where the user put it (only a new reason brings an archived one back).
@@ -131,7 +143,8 @@ pub(crate) fn mark_search_complete(
 /// Record the reasons a discovery found for an item. A reason that is new, or
 /// that lapsed (missed by `LAPSE_MISSES` complete runs of its own search in a
 /// row) and is back, brings an archived item back to New and makes it unviewed
-/// again, unless it was archived and forgotten. A search that failed or was cut
+/// again, unless it was archived and forgotten. A `watch` reason never does:
+/// watching a repo must not bring back the PRs already triaged there. A search that failed or was cut
 /// short proves nothing, so it never counts as a miss. Reasons that stop
 /// matching are kept so the item can show as stale.
 pub(crate) fn record_reasons(
@@ -149,7 +162,7 @@ pub(crate) fn record_reasons(
                 |row| row.get(0),
             )
             .optional()?;
-        gained |= missed.is_none_or(|m| m >= LAPSE_MISSES);
+        gained |= r.reason != "watch" && missed.is_none_or(|m| m >= LAPSE_MISSES);
         conn.execute(
             "INSERT INTO item_reasons (item_id, reason, detail, last_seen_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(item_id, reason, detail) DO UPDATE SET last_seen_at = excluded.last_seen_at, missed_runs = 0",
@@ -199,7 +212,7 @@ pub(crate) fn archive_closed_item(conn: &Connection, id: &str, ts: &str) -> AppR
 /// Ids in the New queue: the entities an inbox sync probes.
 pub(crate) fn active_inbox_ids(conn: &Connection) -> AppResult<Vec<String>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT id FROM inbox_entry WHERE state = 'new' AND {NOT_MY_PR}"
+        "SELECT id FROM inbox_entry WHERE state = 'new' AND {NOT_MY_PR} AND {LISTABLE}"
     ))?;
     let ids = stmt
         .query_map([], |r| r.get(0))?
@@ -309,7 +322,7 @@ pub fn list_inbox_impl(conn: &Connection) -> AppResult<Vec<ItemWithReasons>> {
         &format!(
             "WHERE inbox_state = 'new'
                AND {NOT_MY_PR}
-               AND id IN (SELECT item_id FROM item_reasons)
+               AND {LISTABLE}
              ORDER BY updated_at DESC"
         ),
         &[],
@@ -550,12 +563,13 @@ mod tests {
         }
     }
 
-    const SEARCH_REASONS: [&str; 5] = [
+    const SEARCH_REASONS: [&str; 6] = [
         "assigned",
         "direct_review",
         "mention",
         "author",
         "team_review",
+        "watch",
     ];
 
     fn ts(n: usize) -> String {
@@ -924,5 +938,111 @@ mod tests {
             mark_search_complete(&conn, &key("author", "issue"), &ts(n)).unwrap();
         }
         assert!(list_inbox_impl(&conn).unwrap()[0].item.stale);
+    }
+
+    fn unrequested(conn: &Connection) -> Vec<(String, bool)> {
+        let mut v: Vec<_> = list_inbox_impl(conn)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.item.id, i.item.unrequested))
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_watch_only_item_is_unrequested_until_a_real_reason_appears() {
+        let conn = open_memory();
+        entry(&conn, "PR_1", "pr");
+        discover(&conn, &[("PR_1", &[reason("watch")])], &ts(1));
+        assert_eq!(unrequested(&conn), [("PR_1".into(), true)]);
+        assert!(
+            viewed_at(&conn, "PR_1").is_none(),
+            "new watch items are unread"
+        );
+
+        discover(
+            &conn,
+            &[("PR_1", &[reason("watch"), reason("direct_review")])],
+            &ts(2),
+        );
+        assert_eq!(unrequested(&conn), [("PR_1".into(), false)]);
+    }
+
+    #[test]
+    fn a_watch_match_never_resurfaces_or_unviews_an_item() {
+        let conn = open_memory();
+        entry(&conn, "PR_1", "pr");
+        entry(&conn, "PR_2", "pr");
+        discover(&conn, &[("PR_1", &[reason("mention")])], &ts(1));
+        archive_item_impl(&conn, "PR_1").unwrap();
+        mark_item_viewed_impl(&conn, "PR_2").unwrap();
+
+        discover(
+            &conn,
+            &[
+                ("PR_1", &[reason("mention"), reason("watch")]),
+                ("PR_2", &[reason("watch")]),
+            ],
+            &ts(2),
+        );
+        assert_eq!(state_of(&conn, "PR_1"), "archived");
+        assert!(viewed_at(&conn, "PR_2").is_some());
+
+        discover(
+            &conn,
+            &[(
+                "PR_1",
+                &[reason("mention"), reason("watch"), reason("direct_review")],
+            )],
+            &ts(3),
+        );
+        assert_eq!(
+            state_of(&conn, "PR_1"),
+            "new",
+            "a real reason still resurfaces it"
+        );
+    }
+
+    #[test]
+    fn a_lapsed_watch_only_item_is_hidden_not_stale() {
+        let conn = open_memory();
+        let watch = [reason("watch")];
+        let both = [reason("watch"), reason("mention")];
+        entry(&conn, "PR_watch", "pr");
+        entry(&conn, "PR_both", "pr");
+        discover(&conn, &[("PR_watch", &watch), ("PR_both", &both)], &ts(1));
+        for n in 2..2 + LAPSE_MISSES as usize {
+            discover(&conn, &[], &ts(n));
+        }
+        let listed: Vec<(String, bool)> = list_inbox_impl(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.item.id, i.item.stale))
+            .collect();
+        assert_eq!(listed, [("PR_both".into(), true)]);
+        assert_eq!(active_inbox_ids(&conn).unwrap(), ["PR_both"]);
+    }
+
+    #[test]
+    fn unwatching_a_repo_drops_its_watch_reasons() {
+        let conn = open_memory();
+        let repo = crate::mirror::store::ensure_repo(&conn, "acme", "widgets", "now").unwrap();
+        conn.execute(
+            "INSERT INTO gh_pr (node_id, repo_id, number, title, url, state, gh_updated_at, fetched_at)
+             VALUES ('PR_1', ?1, 1, 't', 'u', 'open', 'now', 'now')",
+            [repo],
+        )
+        .unwrap();
+        entry(&conn, "PR_1", "pr");
+        entry(&conn, "PR_2", "pr");
+        discover(
+            &conn,
+            &[("PR_1", &[reason("watch")]), ("PR_2", &[reason("watch")])],
+            &ts(1),
+        );
+        crate::commands::repo::set_repositories_watch_impl(&conn, &[repo], true).unwrap();
+        crate::commands::repo::set_repositories_watch_impl(&conn, &[repo], false).unwrap();
+        assert_eq!(new_ids(&conn), ["PR_2"]);
     }
 }

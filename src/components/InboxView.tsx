@@ -32,12 +32,13 @@ const TABS: { key: TabKey; label: string; icon: IconName; variant: RowVariant }[
 const ARCHIVE_PAGE = 100;
 
 /** Why an item is in the queue, coarsest first. */
-type ReasonGroup = "needs-you" | "team-review" | "authored";
+type ReasonGroup = "needs-you" | "team-review" | "authored" | "unrequested";
 
 const REASON_GROUP_LABEL: Record<ReasonGroup, string> = {
   "needs-you": "needs you",
   "team-review": "team review",
   authored: "authored",
+  unrequested: "unrequested",
 };
 
 const CAUSES: { key: string; label: string }[] = [
@@ -68,6 +69,7 @@ function statusKey(item: InboxItem): string {
 }
 
 function reasonGroup(item: InboxItem): ReasonGroup {
+  if (item.unrequested) return "unrequested";
   const reasons = item.reasons.map((r) => r.reason);
   if (reasons.includes("mention") || reasons.includes("direct_review") || reasons.includes("assigned")) {
     return "needs-you";
@@ -96,6 +98,7 @@ export function InboxView() {
     flag: flagFilter,
     cause: causeFilter,
     unread: unreadFilter,
+    unrequested: includeUnrequested,
   } = filters;
   const active: TabKey =
     filters.bucket === "archive" ? "archive" : filters.bucket === "conversations" ? "conversations" : "new";
@@ -109,6 +112,7 @@ export function InboxView() {
   const setFlagFilter = (flag: string | null) => setInboxFilters({ flag });
   const setCauseFilter = (cause: string | null) => setInboxFilters({ cause });
   const setUnreadFilter = (on: string | null) => setInboxFilters({ unread: on != null });
+  const setIncludeUnrequested = (on: boolean) => setInboxFilters({ unrequested: on });
 
   const [search, setSearch] = useState("");
   const [archiveLimit, setArchiveLimit] = useState(ARCHIVE_PAGE);
@@ -121,7 +125,7 @@ export function InboxView() {
     enabled: active === "archive",
   });
   const metaQuery = useQuery({ queryKey: ["inbox-meta"], queryFn: api.inboxMeta });
-  const { newItems: unreadNew, unreadConversations } = useInboxCounts();
+  const { unreadConversations } = useInboxCounts();
 
   const reviewsQuery = useQuery({ queryKey: ["reviews", null], queryFn: () => api.listReviews(null) });
   const trackedQuery = useQuery({ queryKey: ["board-tracked"], queryFn: api.boardTrackedIds });
@@ -232,8 +236,13 @@ export function InboxView() {
   const isBot = (item: InboxItem) =>
     item.author_is_bot || (!!item.author_login && botSet.has(item.author_login.toLowerCase()));
 
-  const newItems = inboxQuery.data ?? [];
-  const archiveItems = archiveQuery.data ?? [];
+  const allNewItems = inboxQuery.data ?? [];
+  const allArchiveItems = archiveQuery.data ?? [];
+  const keep = (i: InboxItem) => includeUnrequested || !i.unrequested;
+  const newItems = allNewItems.filter(keep);
+  const archiveItems = allArchiveItems.filter(keep);
+  const unreadNew = newItems.filter((i) => !i.viewed_at).length;
+  const unrequestedCount = (active === "archive" ? allArchiveItems : allNewItems).filter((i) => i.unrequested).length;
   const tabItems = active === "archive" ? archiveItems : newItems;
 
   // Build sidebar filter counts from the active tab's items.
@@ -335,7 +344,7 @@ export function InboxView() {
   const lastRefresh = metaQuery.data?.lastRefreshAt;
   const loading = active === "archive" ? archiveQuery.isLoading : inboxQuery.isLoading;
   const tab = TABS.find((t) => t.key === active)!;
-  const canLoadMore = active === "archive" && archiveItems.length >= archiveLimit;
+  const canLoadMore = active === "archive" && allArchiveItems.length >= archiveLimit;
 
   return (
     <div className="ws-chat-split">
@@ -352,6 +361,23 @@ export function InboxView() {
         <div className="cr-spacer" />
         <div className="inbox-head-actions">
           <div className="inbox-head-buttons">
+            {active !== "conversations" && (unrequestedCount > 0 || includeUnrequested) && (
+              <label
+                className="cr-switch"
+                title="Also list open PRs of watched repos where nobody requested your review, assigned or mentioned you"
+              >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={includeUnrequested}
+                  onChange={(e) => setIncludeUnrequested(e.target.checked)}
+                />
+                <span className="cr-switch-track" aria-hidden />
+                <span>
+                  Unrequested <span className="muted">{unrequestedCount}</span>
+                </span>
+              </label>
+            )}
             <SyncButton scope="inbox" sync={sync} visibleIds={visibleIds} />
             <WorkspaceChatButton page="inbox" scope={chatScope} />
           </div>

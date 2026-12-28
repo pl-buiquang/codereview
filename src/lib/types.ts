@@ -10,6 +10,8 @@ export interface Repository {
   friendly_name: string | null;
   /** NULL for a repo the GitHub mirror auto-added (never listed). */
   registered_at: string | null;
+  /** Discovery searches its open PRs for the Inbox's unrequested items. */
+  watch_open_prs: boolean;
   tags: string[];
 }
 
@@ -589,7 +591,8 @@ export type ItemReasonKind =
   | "mention"
   | "direct_review"
   | "team_review"
-  | "author";
+  | "author"
+  | "watch";
 
 export interface ItemReason {
   reason: ItemReasonKind;
@@ -630,6 +633,8 @@ export interface InboxItem {
   author_is_bot: boolean;
   /** A New item whose every reason was missing from its search's last complete run. */
   stale: boolean;
+  /** Only in the inbox because its repo is watched: nobody requested you on it. */
+  unrequested: boolean;
   /** When it was marked read or triaged; a New item without it is unread and counts in the badge. */
   viewed_at: string | null;
   /** Archived and forgotten: a new reason doesn't bring it back to New. */

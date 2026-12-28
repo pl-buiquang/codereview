@@ -81,6 +81,8 @@ export interface InboxFilters {
   cause: string | null;
   /** New tab only: just the unread items. */
   unread: boolean;
+  /** Also list PRs that are only in the inbox because their repo is watched. */
+  unrequested: boolean;
 }
 
 export const EMPTY_INBOX_FILTERS: InboxFilters = {
@@ -94,6 +96,7 @@ export const EMPTY_INBOX_FILTERS: InboxFilters = {
   flag: null,
   cause: null,
   unread: false,
+  unrequested: false,
 };
 
 export interface ConversationFiltersState {

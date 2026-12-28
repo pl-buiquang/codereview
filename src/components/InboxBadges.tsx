@@ -9,6 +9,7 @@ const REASON_LABEL: Record<ItemReasonKind, string> = {
   direct_review: "review",
   team_review: "team review",
   author: "authored",
+  watch: "watched repo",
 };
 
 export function ReasonBadge({ reason, detail }: { reason: ItemReasonKind; detail?: string }) {
@@ -26,6 +27,14 @@ export function BotBadge() {
   return (
     <span className="chip" title="Authored by a bot">
       <Icon name="bot" size={11} /> bot
+    </span>
+  );
+}
+
+export function UnrequestedBadge() {
+  return (
+    <span className="chip" title="Open PR in a watched repo: nobody requested your review, assigned or mentioned you">
+      <Icon name="eye" size={11} /> unrequested
     </span>
   );
 }

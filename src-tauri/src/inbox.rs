@@ -17,6 +17,9 @@ use crate::mirror::{self, Node};
 const PER_SEARCH_LIMIT: i64 = 100;
 const TEAM_LIMIT: usize = 20;
 const SEARCH_CONCURRENCY: usize = 8;
+/// GitHub rejects search queries longer than this.
+const MAX_QUERY_LEN: usize = 256;
+const WATCH_QUERY: &str = "is:pr is:open -is:draft -author:@me";
 /// Cached viewer (login + teams) is considered fresh for 24h.
 pub const VIEWER_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -218,7 +221,31 @@ pub struct SearchKey {
     pub item_type: String,
 }
 
-fn build_search_tasks(viewer: &ViewerInfo, scope: Option<&str>) -> Vec<SearchTask> {
+/// `base` plus as many `repo:` qualifiers as fit in one query, for every repo.
+pub fn chunk_repo_queries(repos: &[String], base: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = base.to_string();
+    let mut count = 0;
+    for repo in repos {
+        let qualifier = format!(" repo:{repo}");
+        if count > 0 && current.len() + qualifier.len() > MAX_QUERY_LEN {
+            out.push(std::mem::replace(&mut current, base.to_string()));
+            count = 0;
+        }
+        current.push_str(&qualifier);
+        count += 1;
+    }
+    if count > 0 {
+        out.push(current);
+    }
+    out
+}
+
+fn build_search_tasks(
+    viewer: &ViewerInfo,
+    scope: Option<&str>,
+    watched: &[String],
+) -> Vec<SearchTask> {
     let mut tasks = vec![
         ("is:issue is:open assignee:@me", "assigned", "issue"),
         ("is:pr is:open assignee:@me", "assigned", "pr"),
@@ -252,6 +279,14 @@ fn build_search_tasks(viewer: &ViewerInfo, scope: Option<&str>) -> Vec<SearchTas
             item_type: "pr",
         });
     }
+    for query in chunk_repo_queries(watched, WATCH_QUERY) {
+        tasks.push(SearchTask {
+            query,
+            reason: "watch",
+            detail: String::new(),
+            item_type: "pr",
+        });
+    }
     tasks
 }
 
@@ -282,29 +317,60 @@ fn run_search(task: &SearchTask) -> (Vec<ReasonedNode>, bool) {
 
 /// Fan out all attention searches concurrently and merge them, with the keys
 /// of the searches that fetched every match: only for those does a missing
-/// reason mean the item no longer matches.
+/// reason mean the item no longer matches. `watched` repos (`owner/name`) get
+/// the chunked open-PR searches behind the `watch` reason.
 pub fn run_all_searches(
     viewer: &ViewerInfo,
     scope: Option<&str>,
+    watched: &[String],
 ) -> (Vec<ReasonedNode>, Vec<SearchKey>) {
-    let tasks = build_search_tasks(viewer, scope);
+    let tasks = build_search_tasks(viewer, scope, watched);
     let results = concurrent_map(tasks, SEARCH_CONCURRENCY, |t| {
         (run_search(t), search_key(t))
     });
     let mut buckets = Vec::with_capacity(results.len());
-    let mut complete = Vec::new();
+    let mut outcomes = Vec::with_capacity(results.len());
     for ((nodes, exhaustive), key) in results {
-        if exhaustive {
-            complete.push(key);
-        } else {
+        if !exhaustive {
             crate::logging::warn(&format!(
                 "[inbox.search] {}/{} ({}) not exhaustive; its reasons can't lapse this run",
                 key.reason, key.item_type, key.detail
             ));
         }
+        outcomes.push((key, exhaustive));
         buckets.push(nodes);
     }
-    (merge_reasons(buckets), complete)
+    (merge_reasons(buckets), complete_keys(outcomes))
+}
+
+/// Keys whose every search fetched all its matches: one truncated chunk of a
+/// chunked search leaves its whole key incomplete.
+fn complete_keys(outcomes: Vec<(SearchKey, bool)>) -> Vec<SearchKey> {
+    let mut order: Vec<SearchKey> = Vec::new();
+    let mut all: HashMap<SearchKey, bool> = HashMap::new();
+    for (key, exhaustive) in outcomes {
+        match all.get_mut(&key) {
+            Some(ok) => *ok &= exhaustive,
+            None => {
+                order.push(key.clone());
+                all.insert(key, exhaustive);
+            }
+        }
+    }
+    order.into_iter().filter(|k| all[k]).collect()
+}
+
+/// `r`'s reasons without its `watch` reason when its repo is no longer in `watched`.
+pub fn still_watched_reasons(r: &ReasonedNode, watched: &[String]) -> Vec<Reason> {
+    let repo_watched = r
+        .node
+        .repo()
+        .is_some_and(|repo| watched.iter().any(|w| w.eq_ignore_ascii_case(repo)));
+    r.reasons
+        .iter()
+        .filter(|x| x.reason != "watch" || repo_watched)
+        .cloned()
+        .collect()
 }
 
 fn search_key(task: &SearchTask) -> SearchKey {
@@ -382,6 +448,50 @@ mod tests {
                 detail: String::new(),
             }],
         }
+    }
+
+    #[test]
+    fn repo_queries_are_chunked_under_the_length_limit() {
+        let repos: Vec<String> = (0..40)
+            .map(|i| format!("acme-org/widgets-service-{i}"))
+            .collect();
+        let queries = chunk_repo_queries(&repos, WATCH_QUERY);
+        assert!(queries.len() > 1);
+        assert!(queries.iter().all(|q| q.len() <= MAX_QUERY_LEN));
+        assert!(queries.iter().all(|q| q.starts_with(WATCH_QUERY)));
+        let total: usize = queries.iter().map(|q| q.matches(" repo:").count()).sum();
+        assert_eq!(total, repos.len());
+        assert!(chunk_repo_queries(&[], WATCH_QUERY).is_empty());
+    }
+
+    #[test]
+    fn watch_reasons_of_an_unwatched_repo_are_dropped() {
+        let mut r = reasoned("X", "PullRequest", "t", "watch");
+        assert!(still_watched_reasons(&r, &["Acme/Widget".to_string()]).len() == 1);
+        assert!(still_watched_reasons(&r, &[]).is_empty());
+        r.reasons.push(Reason {
+            reason: "mention".into(),
+            detail: String::new(),
+        });
+        let kept = still_watched_reasons(&r, &[]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].reason, "mention");
+    }
+
+    #[test]
+    fn a_key_is_complete_only_when_every_chunk_was_exhaustive() {
+        let key = |reason: &str| SearchKey {
+            reason: reason.into(),
+            detail: String::new(),
+            item_type: "pr".into(),
+        };
+        let complete = complete_keys(vec![
+            (key("watch"), true),
+            (key("mention"), true),
+            (key("watch"), false),
+            (key("assigned"), false),
+        ]);
+        assert_eq!(complete, vec![key("mention")]);
     }
 
     #[test]

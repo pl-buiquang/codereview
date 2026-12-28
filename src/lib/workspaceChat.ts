@@ -161,6 +161,7 @@ export function inboxFiltersText(s: InboxViewState): string {
     one("reason", f.reason),
     one("author kind", f.flag),
     f.unread && "unread only",
+    f.unrequested && "unrequested included",
   ]);
 }
 

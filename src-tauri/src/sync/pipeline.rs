@@ -229,7 +229,8 @@ fn discover(
     let mut completed_searches = Vec::new();
     let (merged, authored): (Vec<inbox::ReasonedNode>, Vec<Node>) = if scope.inbox() {
         let search_scope = std::env::var("CODEREVIEW_SEARCH_SCOPE").ok();
-        let (merged, complete) = inbox::run_all_searches(viewer, search_scope.as_deref());
+        let watched = crate::commands::repo::watched_repos(&db.0.lock().unwrap())?;
+        let (merged, complete) = inbox::run_all_searches(viewer, search_scope.as_deref(), &watched);
         completed_searches = complete;
         let authored = merged
             .iter()
@@ -261,10 +262,16 @@ fn discover(
     let mut conn = db.0.lock().unwrap();
     let tx = conn.transaction()?;
     let before = updated_at_of(&tx, &ids)?;
+    // Re-read under the lock: a repo unwatched while the searches ran keeps no watch reason.
+    let watched = crate::commands::repo::watched_repos(&tx)?;
     for r in &merged {
         mirror::store::upsert_node(&tx, &r.node, &ts)?;
+        let reasons = inbox::still_watched_reasons(r, &watched);
+        if reasons.is_empty() {
+            continue;
+        }
         inbox_cmd::upsert_entry(&tx, &r.node, &ts)?;
-        inbox_cmd::record_reasons(&tx, &r.node.id, &r.reasons, &ts)?;
+        inbox_cmd::record_reasons(&tx, &r.node.id, &reasons, &ts)?;
     }
     if !scope.inbox() {
         for node in &authored {

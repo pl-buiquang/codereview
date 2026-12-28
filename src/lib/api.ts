@@ -459,6 +459,7 @@ export const api = {
     invoke<Repository>("add_repository_tag", { repoId, tag }),
   removeRepositoryTag: (repoId: number, tag: string) =>
     invoke<Repository>("remove_repository_tag", { repoId, tag }),
+  setRepositoriesWatch: (ids: number[], on: boolean) => invoke<void>("set_repositories_watch", { ids, on }),
 
   // Kanban board
   boardLastRefreshAt: () => invoke<string | null>("board_last_refresh_at"),

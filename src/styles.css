@@ -8507,3 +8507,69 @@ button.status-bar-seg:hover {
   font-weight: 700;
   opacity: 0.7;
 }
+
+.cr-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.cr-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.cr-switch-track {
+  position: relative;
+  flex: none;
+  width: 26px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  transition: background 0.12s, border-color 0.12s;
+}
+.cr-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition: transform 0.12s, background 0.12s;
+}
+.cr-switch input:checked + .cr-switch-track {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.cr-switch input:checked + .cr-switch-track::after {
+  transform: translateX(12px);
+  background: var(--accent);
+}
+.cr-switch input:focus-visible + .cr-switch-track {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
+}
+.cr-switch:has(input:checked) {
+  color: var(--text);
+}
+.cr-switch:has(input:disabled) {
+  cursor: default;
+  opacity: 0.5;
+}
+.repo-watch-bulk {
+  display: flex;
+  gap: 4px;
+}
+.repo-row-watch {
+  flex: none;
+}
+.repo-watch-toggle {
+  margin-left: auto;
+}

@@ -13,6 +13,7 @@ pub struct Repository {
     pub friendly_name: Option<String>,
     /// When the user added or linked it; NULL for a repo the mirror auto-added.
     pub registered_at: Option<String>,
+    pub watch_open_prs: bool,
     /// User-set free-form tags, sorted. Not a column: filled by `list_repositories_impl`.
     #[serde(default)]
     pub tags: Vec<String>,
@@ -29,6 +30,7 @@ impl Repository {
             added_at: row.get("added_at")?,
             friendly_name: row.get("friendly_name")?,
             registered_at: row.get("registered_at")?,
+            watch_open_prs: row.get::<_, i64>("watch_open_prs")? != 0,
             tags: Vec::new(),
         })
     }
@@ -330,6 +332,7 @@ pub struct ItemRow {
     pub author_is_bot: bool,
     /// A New item whose every reason was missing from its search's last complete run.
     pub stale: bool,
+    pub unrequested: bool,
     /// When it was marked viewed or triaged; a New item without it counts in the badge.
     pub viewed_at: Option<String>,
     /// Archived and forgotten: a new reason doesn't bring it back to New.
@@ -367,6 +370,7 @@ impl ItemRow {
             state_at: row.get("state_at")?,
             author_is_bot: row.get::<_, i64>("author_is_bot")? != 0,
             stale: row.get::<_, i64>("stale")? != 0,
+            unrequested: row.get::<_, i64>("unrequested")? != 0,
             viewed_at: row.get("viewed_at")?,
             forgotten_at: row.get("forgotten_at")?,
             first_seen_at: row.get("first_seen_at")?,
