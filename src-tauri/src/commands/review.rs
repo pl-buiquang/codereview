@@ -1535,7 +1535,7 @@ pub fn list_reviews_impl(conn: &Connection, repo_id: Option<i64>) -> AppResult<V
     summarize_reviews(conn, reviews)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_reviews(repo_id: Option<i64>, db: State<Db>) -> AppResult<Vec<ReviewSummary>> {
     let conn = db.0.lock().unwrap();
     list_reviews_impl(&conn, repo_id)

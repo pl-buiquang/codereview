@@ -33,7 +33,7 @@ pub fn delete_gone_branches(
     graph::delete_gone_branches(&checkout, &names)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn graph_log(
     repo_id: i64,
     scope: Scope,
@@ -46,7 +46,7 @@ pub fn graph_log(
     graph::graph_log(&checkout, scope, skip, limit)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_refs(
     repo_id: i64,
     worktree_path: Option<String>,
@@ -88,13 +88,13 @@ pub async fn commit_avatar(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn commit_detail(repo_id: i64, sha: String, db: State<Db>) -> AppResult<CommitDetail> {
     let checkout = resolve_checkout(&db, repo_id, None)?;
     graph::commit_detail(&checkout, &sha)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn commit_file_diff(
     repo_id: i64,
     sha: String,
@@ -119,7 +119,7 @@ pub async fn worktree_status(
         .map_err(|e| crate::error::AppError::Other(format!("worktree status task failed: {e}")))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn worktree_file_diff(
     repo_id: i64,
     worktree_path: Option<String>,

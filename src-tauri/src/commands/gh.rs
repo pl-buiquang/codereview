@@ -14,8 +14,7 @@ pub fn gh_auth_status() -> bool {
 
 #[tauri::command(async)]
 pub fn list_prs(repo_id: i64, db: State<Db>) -> AppResult<Vec<gh::PrSummary>> {
-    let conn = db.0.lock().unwrap();
-    let ctx = crate::commands::review::gh_ctx_for_repo(&conn, repo_id)?;
+    let ctx = crate::commands::review::gh_ctx_for_repo(&db.0.lock().unwrap(), repo_id)?;
     provider_for().list_prs(&ctx)
 }
 

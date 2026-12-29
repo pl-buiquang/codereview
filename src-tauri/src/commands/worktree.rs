@@ -58,7 +58,7 @@ fn match_worktree(worktrees: &[WorktreeInfo], path: &str) -> AppResult<PathBuf> 
         .ok_or_else(|| AppError::Other("unknown worktree path".into()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_worktrees(repo_id: i64, db: State<Db>) -> AppResult<Vec<WorktreeInfo>> {
     let path = repo_local_path(&db, repo_id)?;
     worktree::list_worktrees(Path::new(&path))

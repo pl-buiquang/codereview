@@ -33,7 +33,7 @@ pub async fn fetch_repo(
     repo_sync::fetch_repo(&db, repo_id, min)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn repo_sync_state(repo_id: i64, db: State<Db>) -> AppResult<RepoSyncState> {
     repo_sync::state(&db.0.lock().unwrap(), repo_id)
 }

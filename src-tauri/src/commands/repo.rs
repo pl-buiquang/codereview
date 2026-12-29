@@ -214,7 +214,7 @@ pub fn remove_repository_tag(repo_id: i64, tag: String, db: State<Db>) -> AppRes
     get_repository(&conn, repo_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_repositories(db: State<Db>) -> AppResult<Vec<Repository>> {
     let conn = db.0.lock().unwrap();
     list_repositories_impl(&conn)
