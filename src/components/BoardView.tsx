@@ -523,7 +523,7 @@ export function BoardView() {
     setAddingLane(null);
   };
 
-  const batchCards = filtered.filter((c) => c.type === "pr" && c.state === "open");
+  const openCards = filtered.filter((c) => c.state === "open");
   const runBatch = async (
     cards: BoardCardT[],
     fn: (c: BoardCardT) => Promise<unknown>,
@@ -540,7 +540,24 @@ export function BoardView() {
       invalidate();
     }
   };
-  const batchItems = batchItemsFor(batchCards);
+  const batchItems = batchItemsFor(openCards);
+
+  const routineItem = (cards: BoardCardT[], scope: string) => (close: () => void) => (
+    <>
+      <hr className="btn-split-menu-separator" />
+      <button
+        role="menuitem"
+        disabled={aiOff != null || cards.length === 0}
+        title={aiOff ?? `Run one routine on every ${scope.replace(/s$/, "")} it fits`}
+        onClick={() => {
+          close();
+          setBatchRoutineCards(cards);
+        }}
+      >
+        Run routine… ({cards.length})
+      </button>
+    </>
+  );
 
   const batchMenu = (
     title: string,
@@ -652,7 +669,14 @@ export function BoardView() {
               )}
             </button>
             {viewMode === "kanban"
-              ? batchMenu("Act on the PRs matching the current filters", `Batch (${batchCards.length})`, batchItems, "filtered PRs", batchCards.length)
+              ? batchMenu(
+                  "Act on the open cards matching the current filters",
+                  `Batch (${openCards.length})`,
+                  batchItems,
+                  "filtered cards",
+                  openCards.length,
+                  routineItem(openCards, "filtered cards"),
+                )
               : batchMenu(
                   listSelecting
                     ? listSelection.length > 0
@@ -663,22 +687,7 @@ export function BoardView() {
                   batchItemsFor(listSelection),
                   listScope,
                   listSelection.length,
-                  (close) => (
-                    <>
-                      <hr className="btn-split-menu-separator" />
-                      <button
-                        role="menuitem"
-                        disabled={aiOff != null}
-                        title={aiOff ?? `Run one routine on every ${listScope.replace(/s$/, "")} it fits`}
-                        onClick={() => {
-                          close();
-                          setBatchRoutineCards(listSelection);
-                        }}
-                      >
-                        Run routine… ({listSelection.length})
-                      </button>
-                    </>
-                  ),
+                  routineItem(listSelection, listScope),
                 )}
             <button className="btn" onClick={() => setShowTrackDialog(true)}>
               <Icon name="plus" size={13} /> Track
