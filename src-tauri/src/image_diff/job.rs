@@ -97,8 +97,13 @@ fn demultiply(premultiplied: &mut [u8]) {
     }
 }
 
-fn rasterize_svg(bytes: &[u8], opt: &resvg::usvg::Options) -> Result<Raster, String> {
-    let tree = resvg::usvg::Tree::from_data(bytes, opt).map_err(|e| format!("invalid SVG: {e}"))?;
+fn rasterize_svg(bytes: &[u8], fonts: &resvg::usvg::FontdbResolver) -> Result<Raster, String> {
+    let resolvers = resvg::usvg::Resolvers {
+        font: fonts,
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default(), &resolvers)
+        .map_err(|e| format!("invalid SVG: {e}"))?;
     let size = tree.size();
     let (w, h) = (size.width() as f64, size.height() as f64);
     let scale = if w * h > MAX_SVG_PIXELS {
@@ -124,7 +129,7 @@ fn rasterize_svg(bytes: &[u8], opt: &resvg::usvg::Options) -> Result<Raster, Str
 fn decode(
     bytes: Vec<u8>,
     path: &str,
-    svg: &mut Option<resvg::usvg::Options<'static>>,
+    svg: &mut Option<resvg::usvg::FontdbResolver>,
 ) -> Result<Loaded, String> {
     if let Some((w, h)) = probe_dimensions(&bytes, path) {
         if w as u64 * h as u64 > MAX_PIXELS && !is_svg_path(path) {
@@ -136,13 +141,9 @@ fn decode(
         }
     }
     if is_svg_path(path) {
-        let opt = svg.get_or_insert_with(|| {
-            let mut opt = resvg::usvg::Options::default();
-            opt.fontdb_mut().load_system_fonts();
-            opt
-        });
+        let fonts = svg.get_or_insert_with(resvg::usvg::FontdbResolver::system);
         return Ok(Loaded {
-            raster: rasterize_svg(&bytes, opt)?,
+            raster: rasterize_svg(&bytes, fonts)?,
             png: None,
         });
     }
@@ -168,7 +169,7 @@ fn load(
     blobs: &dyn BlobSource,
     side: Side,
     path: &str,
-    svg: &mut Option<resvg::usvg::Options<'static>>,
+    svg: &mut Option<resvg::usvg::FontdbResolver>,
 ) -> Result<Loaded, String> {
     let which = if side == Side::Left {
         "before"
@@ -269,7 +270,7 @@ fn process(
     f: &ImageFile,
     blobs: &dyn BlobSource,
     dir: &Path,
-    svg: &mut Option<resvg::usvg::Options<'static>>,
+    svg: &mut Option<resvg::usvg::FontdbResolver>,
 ) -> FileEntry {
     let mut e = FileEntry {
         index,
