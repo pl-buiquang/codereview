@@ -84,6 +84,14 @@ function TerminalSessions() {
     refetchOnWindowFocus: true,
   });
   useRefetchOnActivate(homeActive, sessionsQuery.refetch);
+  const liveQuery = useQuery({
+    queryKey: ["claude-sessions", 0],
+    queryFn: () => api.listClaudeSessions(0, ""),
+    enabled: historyDays > 0 && sessionsQuery.data === undefined,
+  });
+  const snapshot = sessionsQuery.data ?? liveQuery.data;
+  const historyLoading = historyDays > 0 && sessionsQuery.isLoading;
+  const loading = snapshot === undefined && (sessionsQuery.isLoading || liveQuery.isLoading);
   // Remote hosts are asked apart from the local scan: a slow host never delays the local list.
   const remoteQuery = useQuery({
     queryKey: ["remote-sessions"],
@@ -91,7 +99,7 @@ function TerminalSessions() {
     refetchInterval: homeActive ? 5_000 : false,
     refetchOnWindowFocus: true,
   });
-  const cardSessions = sessionsQuery.data?.card_sessions;
+  const cardSessions = snapshot?.card_sessions;
 
   const focus = useMutation({
     mutationFn: api.focusClaudeSession,
@@ -132,8 +140,8 @@ function TerminalSessions() {
   }, [cardSessions]);
 
   const { sessions: mergedSessions, down } = useMemo(
-    () => mergeRemoteSessions(sessionsQuery.data?.sessions ?? [], remoteQuery.data ?? []),
-    [sessionsQuery.data, remoteQuery.data],
+    () => mergeRemoteSessions(snapshot?.sessions ?? [], remoteQuery.data ?? []),
+    [snapshot, remoteQuery.data],
   );
   const knownHosts = remoteQuery.data ?? [];
   const showHost = knownHosts.length > 0;
@@ -166,7 +174,7 @@ function TerminalSessions() {
         <div>
           <h1 className="cr-h1">Sessions</h1>
           <p className="cr-sub">
-            {live.length} live{!showDesktop && desktopCount > 0 && ` (${desktopCount} Desktop hidden)`} · {history.length} in the last {historyDays} day{historyDays === 1 ? "" : "s"}
+            {live.length} live{!showDesktop && desktopCount > 0 && ` (${desktopCount} Desktop hidden)`} · {historyLoading ? "…" : history.length} in the last {historyDays} day{historyDays === 1 ? "" : "s"}
           </p>
         </div>
         {showHost && (
@@ -204,10 +212,10 @@ function TerminalSessions() {
       </header>
 
       <div className="cr-list sessions-list">
-        {sessionsQuery.isLoading && <p className="muted">Loading…</p>}
+        {loading && <p className="muted">Loading…</p>}
         {sessionsQuery.isError && <p className="muted">Could not list sessions: {String(sessionsQuery.error)}</p>}
 
-        {!sessionsQuery.isLoading && (
+        {!loading && (
           <>
             <h2 className="sessions-group-head">Live</h2>
             {live.length === 0 && <p className="muted faint">No running sessions.</p>}
@@ -269,7 +277,8 @@ function TerminalSessions() {
                 History{filtering && ` · ${filteredHistory.length} of ${history.length}`}
               </h2>
             )}
-            {historyDays > 0 && history.length === 0 && <p className="muted faint">No recent sessions.</p>}
+            {historyLoading && <p className="muted">Loading history…</p>}
+            {historyDays > 0 && !historyLoading && history.length === 0 && <p className="muted faint">No recent sessions.</p>}
             {historyDays > 0 && history.length > 0 && (
               <input
                 type="search"

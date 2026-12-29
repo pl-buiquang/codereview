@@ -183,6 +183,17 @@ describe("SessionsView", () => {
     expect(screen.getByText("2026-10-16 11:00")).toBeInTheDocument();
   });
 
+  it("shows live sessions while the history is still loading", async () => {
+    useSettingsStore.setState({ sessionHistoryDays: 30 });
+    listClaudeSessions.mockImplementation((days: number) =>
+      days === 0 ? Promise.resolve(snapshot([session({ name: "running now" })])) : new Promise(() => {}),
+    );
+    renderView();
+    expect(await screen.findByText("running now")).toBeInTheDocument();
+    expect(screen.getByText("Loading history…")).toBeInTheDocument();
+    expect(listClaudeSessions).toHaveBeenCalledWith(0, "");
+  });
+
   it("generates a summary for a live session and retitles it", async () => {
     const live = session({ session_id: "l1", name: "live one" });
     listClaudeSessions.mockResolvedValueOnce(snapshot([live]));

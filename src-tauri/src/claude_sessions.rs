@@ -731,7 +731,7 @@ fn focus_state(
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct TranscriptInfo {
     custom_title: Option<String>,
     agent_name: Option<String>,
@@ -764,60 +764,159 @@ fn truncate(s: &str, max: usize) -> String {
 
 /// Transcripts are append-only and can be several MB, so only lines that can carry a field we
 /// need are JSON-parsed. Later title entries win.
+#[cfg(test)]
 fn parse_transcript(reader: impl BufRead) -> TranscriptInfo {
     let mut info = TranscriptInfo::default();
-    for line in reader.lines().map_while(Result::ok) {
-        if let Some(next) = continued_in_from_line(&line) {
-            info.continued_in = Some(next);
-            continue;
-        }
-        let wanted = [
-            "\"custom-title\"",
-            "\"agent-name\"",
-            "\"ai-title\"",
-            "\"last-prompt\"",
-        ]
-        .iter()
-        .any(|t| line.contains(t))
-            || (info.cwd.is_none() && line.contains("\"cwd\""));
-        if !wanted {
-            continue;
-        }
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else {
-            continue;
-        };
-        let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
-        match v.get("type").and_then(|t| t.as_str()) {
-            Some("custom-title") => info.custom_title = s("customTitle").or(info.custom_title),
-            Some("agent-name") => info.agent_name = s("agentName").or(info.agent_name),
-            Some("ai-title") => info.ai_title = s("aiTitle").or(info.ai_title),
-            Some("last-prompt") => info.last_prompt = s("lastPrompt").or(info.last_prompt),
-            _ => {}
-        }
-        if info.cwd.is_none() {
-            if let Some(cwd) = s("cwd") {
-                info.cwd = Some(cwd);
-                info.git_branch = s("gitBranch").filter(|b| !b.is_empty() && b != "HEAD");
-            }
-        }
+    let (_, partial) = parse_lines(&mut info, reader);
+    if let Some(line) = partial {
+        apply_line(&mut info, &line);
     }
     info
 }
 
-static TRANSCRIPT_CACHE: Mutex<Option<HashMap<PathBuf, (SystemTime, TranscriptInfo)>>> =
-    Mutex::new(None);
-
-fn transcript_info(path: &Path, mtime: SystemTime) -> Option<TranscriptInfo> {
-    let mut guard = TRANSCRIPT_CACHE.lock().unwrap();
-    let cache = guard.get_or_insert_with(HashMap::new);
-    if let Some((m, info)) = cache.get(path) {
-        if *m == mtime {
-            return Some(info.clone());
+/// Folds every complete line into `info`; returns the bytes they span and the trailing line
+/// still missing its newline, which a later read picks up once it is finished.
+fn parse_lines(info: &mut TranscriptInfo, mut reader: impl BufRead) -> (u64, Option<String>) {
+    let mut consumed = 0u64;
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => return (consumed, None),
+            Ok(_) if buf.last() != Some(&b'\n') => {
+                return (consumed, Some(String::from_utf8_lossy(&buf).into_owned()));
+            }
+            Ok(n) => {
+                consumed += n as u64;
+                apply_line(info, &String::from_utf8_lossy(&buf));
+            }
         }
     }
-    let file = fs::File::open(path).ok()?;
-    let info = parse_transcript(BufReader::new(file));
-    cache.insert(path.to_path_buf(), (mtime, info.clone()));
+}
+
+fn apply_line(info: &mut TranscriptInfo, line: &str) {
+    if let Some(next) = continued_in_from_line(line) {
+        info.continued_in = Some(next);
+        return;
+    }
+    let wanted = [
+        "\"custom-title\"",
+        "\"agent-name\"",
+        "\"ai-title\"",
+        "\"last-prompt\"",
+    ]
+    .iter()
+    .any(|t| line.contains(t))
+        || (info.cwd.is_none() && line.contains("\"cwd\""));
+    if !wanted {
+        return;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+        return;
+    };
+    let s = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_string);
+    match v.get("type").and_then(|t| t.as_str()) {
+        Some("custom-title") => info.custom_title = s("customTitle").or(info.custom_title.take()),
+        Some("agent-name") => info.agent_name = s("agentName").or(info.agent_name.take()),
+        Some("ai-title") => info.ai_title = s("aiTitle").or(info.ai_title.take()),
+        Some("last-prompt") => info.last_prompt = s("lastPrompt").or(info.last_prompt.take()),
+        _ => {}
+    }
+    if info.cwd.is_none() {
+        if let Some(cwd) = s("cwd") {
+            info.cwd = Some(cwd);
+            info.git_branch = s("gitBranch").filter(|b| !b.is_empty() && b != "HEAD");
+        }
+    }
+}
+
+/// What a transcript held up to `offset` (the end of its last complete line) when it had
+/// `mtime_ms`. Transcripts only grow, so a newer mtime means reading on from `offset`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CachedTranscript {
+    mtime_ms: i64,
+    offset: u64,
+    info: TranscriptInfo,
+}
+
+#[derive(Default)]
+struct TranscriptCache {
+    entries: HashMap<PathBuf, CachedTranscript>,
+    loaded_from: Option<PathBuf>,
+    dirty: bool,
+}
+
+static TRANSCRIPT_CACHE: Mutex<Option<TranscriptCache>> = Mutex::new(None);
+
+fn millis(t: SystemTime) -> i64 {
+    t.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Where the history cache sits for the database at `db_path`: next to it, per DB stem, so the
+/// dev and release builds keep separate caches.
+pub fn transcript_cache_file(db_path: &Path) -> PathBuf {
+    let stem = db_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("codereview");
+    db_path.with_file_name(format!("{stem}-transcripts.json"))
+}
+
+fn load_cache_file(path: &Path) -> HashMap<PathBuf, CachedTranscript> {
+    fs::read(path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<HashMap<PathBuf, CachedTranscript>>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_cache_file(path: &Path, entries: &HashMap<PathBuf, CachedTranscript>) {
+    let Ok(json) = serde_json::to_vec(entries) else {
+        return;
+    };
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, json).is_ok() {
+        let _ = fs::rename(&tmp, path);
+    }
+}
+
+fn refresh_entry(
+    path: &Path,
+    mtime_ms: i64,
+    len: u64,
+    prev: Option<&CachedTranscript>,
+) -> Option<CachedTranscript> {
+    use std::io::{Seek, SeekFrom};
+    let (mut info, start) = match prev {
+        Some(p) if p.offset <= len => (p.info.clone(), p.offset),
+        _ => (TranscriptInfo::default(), 0),
+    };
+    let mut file = fs::File::open(path).ok()?;
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let (consumed, _) = parse_lines(&mut info, BufReader::new(file));
+    Some(CachedTranscript {
+        mtime_ms,
+        offset: start + consumed,
+        info,
+    })
+}
+
+fn transcript_info(
+    cache: &mut TranscriptCache,
+    path: &Path,
+    mtime: SystemTime,
+    len: u64,
+) -> Option<TranscriptInfo> {
+    let mtime_ms = millis(mtime);
+    let prev = cache.entries.get(path);
+    if let Some(p) = prev.filter(|p| p.mtime_ms == mtime_ms) {
+        return Some(p.info.clone());
+    }
+    let entry = refresh_entry(path, mtime_ms, len, prev)?;
+    let info = entry.info.clone();
+    cache.entries.insert(path.to_path_buf(), entry);
+    cache.dirty = true;
     Some(info)
 }
 
@@ -848,7 +947,11 @@ pub fn history_sessions(
     days: u32,
     exclude: &HashSet<String>,
     summaries: &mut HashMap<String, Vec<SessionSummary>>,
+    cache_file: Option<&Path>,
 ) -> Vec<AgentSession> {
+    if days == 0 {
+        return Vec::new();
+    }
     let Some(dir) = claude_dir() else {
         return Vec::new();
     };
@@ -856,6 +959,15 @@ pub fn history_sessions(
     let Ok(projects) = fs::read_dir(dir.join("projects")) else {
         return Vec::new();
     };
+
+    let mut guard = TRANSCRIPT_CACHE.lock().unwrap();
+    let cache = guard.get_or_insert_with(TranscriptCache::default);
+    if let Some(file) = cache_file.filter(|f| cache.loaded_from.as_deref() != Some(*f)) {
+        cache.entries = load_cache_file(file);
+        cache.loaded_from = Some(file.to_path_buf());
+        cache.dirty = false;
+    }
+    let mut seen = HashSet::new();
 
     let mut out = Vec::new();
     for project in projects.flatten() {
@@ -875,15 +987,21 @@ pub fn history_sessions(
                 continue;
             };
             if exclude.contains(&session_id) {
+                seen.insert(path);
                 continue;
             }
-            let Some(mtime) = f.metadata().ok().and_then(|m| m.modified().ok()) else {
+            let Some((mtime, len)) = f
+                .metadata()
+                .ok()
+                .and_then(|m| Some((m.modified().ok()?, m.len())))
+            else {
                 continue;
             };
             if mtime < cutoff {
                 continue;
             }
-            let Some(info) = transcript_info(&path, mtime) else {
+            seen.insert(path.clone());
+            let Some(info) = transcript_info(cache, &path, mtime, len) else {
                 continue;
             };
             if info.continued_in.is_some() {
@@ -925,6 +1043,15 @@ pub fn history_sessions(
             });
         }
     }
+    let before = cache.entries.len();
+    cache.entries.retain(|p, _| seen.contains(p));
+    if cache.dirty || cache.entries.len() != before {
+        if let Some(file) = cache_file {
+            save_cache_file(file, &cache.entries);
+        }
+        cache.dirty = false;
+    }
+    drop(guard);
     out.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
     out
 }
@@ -1205,6 +1332,105 @@ mod tests {
         let only_prompt =
             parse_transcript(r#"{"type":"last-prompt","lastPrompt":"hello\nworld"}"#.as_bytes());
         assert_eq!(only_prompt.name(None).as_deref(), Some("hello world"));
+    }
+
+    fn cached(cache: &mut TranscriptCache, path: &Path) -> TranscriptInfo {
+        let len = fs::metadata(path).unwrap().len();
+        let next = cache.entries.get(path).map_or(1, |e| e.mtime_ms + 1);
+        let mtime = UNIX_EPOCH + Duration::from_millis(next as u64);
+        transcript_info(cache, path, mtime, len).unwrap()
+    }
+
+    #[test]
+    fn incremental_parse_matches_full_parse() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        let first = concat!(
+            r#"{"type":"user","cwd":"/repo","gitBranch":"feat/x"}"#,
+            "\n",
+            r#"{"type":"ai-title","aiTitle":"one"}"#,
+            "\n",
+        );
+        fs::write(&path, first).unwrap();
+        let mut cache = TranscriptCache::default();
+        assert_eq!(cached(&mut cache, &path).name(None).as_deref(), Some("one"));
+
+        let more = concat!(
+            r#"{"type":"user","cwd":"/other"}"#,
+            "\n",
+            r#"{"type":"custom-title","customTitle":"two"}"#,
+            "\n",
+            r#"{"type":"continued-in","continuedInSessionId":"next"}"#,
+            "\n",
+        );
+        fs::write(&path, format!("{first}{more}")).unwrap();
+        let incremental = cached(&mut cache, &path);
+        assert_eq!(
+            incremental,
+            parse_transcript(format!("{first}{more}").as_bytes())
+        );
+        assert_eq!(incremental.cwd.as_deref(), Some("/repo"));
+        assert_eq!(incremental.continued_in.as_deref(), Some("next"));
+    }
+
+    #[test]
+    fn partial_last_line_waits_for_its_newline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        let done = concat!(r#"{"type":"user","cwd":"/repo"}"#, "\n");
+        let title = r#"{"type":"ai-title","aiTitle":"late"}"#;
+        fs::write(&path, format!("{done}{}", &title[..10])).unwrap();
+        let mut cache = TranscriptCache::default();
+        assert_eq!(cached(&mut cache, &path).ai_title, None);
+        assert_eq!(cache.entries[&path].offset, done.len() as u64);
+
+        fs::write(&path, format!("{done}{title}\n")).unwrap();
+        assert_eq!(cached(&mut cache, &path).ai_title.as_deref(), Some("late"));
+    }
+
+    #[test]
+    fn shrunk_transcript_is_parsed_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        fs::write(
+            &path,
+            concat!(
+                r#"{"type":"user","cwd":"/old"}"#,
+                "\n",
+                r#"{"type":"ai-title","aiTitle":"a long old title"}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let mut cache = TranscriptCache::default();
+        cached(&mut cache, &path);
+        fs::write(&path, concat!(r#"{"type":"user","cwd":"/new"}"#, "\n")).unwrap();
+        let info = cached(&mut cache, &path);
+        assert_eq!(info.cwd.as_deref(), Some("/new"));
+        assert_eq!(info.ai_title, None);
+    }
+
+    #[test]
+    fn cache_file_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = transcript_cache_file(&dir.path().join("codereview.db"));
+        assert!(file.ends_with("codereview-transcripts.json"));
+        let mut entries = HashMap::new();
+        entries.insert(
+            PathBuf::from("/t/s.jsonl"),
+            CachedTranscript {
+                mtime_ms: 42,
+                offset: 7,
+                info: TranscriptInfo {
+                    cwd: Some("/repo".into()),
+                    ai_title: Some("t".into()),
+                    ..Default::default()
+                },
+            },
+        );
+        save_cache_file(&file, &entries);
+        assert_eq!(load_cache_file(&file), entries);
+        assert!(load_cache_file(&dir.path().join("missing.json")).is_empty());
     }
 
     fn assistant(ts: &str, read: i64, h1: i64, m5: i64, extra: &str) -> String {

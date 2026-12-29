@@ -30,6 +30,7 @@ pub async fn list_claude_sessions(
     history_days: u32,
     summary_dir: Option<String>,
     db: State<'_, Db>,
+    db_path: State<'_, crate::db::DbPath>,
 ) -> AppResult<SessionsSnapshot> {
     let ((cards, meta), generated) = {
         let conn = db.0.lock().unwrap();
@@ -54,6 +55,7 @@ pub async fn list_claude_sessions(
         history_days,
         &exclude,
         &mut summaries,
+        Some(&claude_sessions::transcript_cache_file(&db_path.0)),
     ));
     claude_sessions::apply_generated_summaries(&mut sessions, &generated);
     Ok(SessionsSnapshot {
