@@ -167,6 +167,14 @@ export const MAJOR_ACTIONS = new Set([
   "git_stash_drop",
 ]);
 
+const inFlight = new Map<number, string>();
+let nextCallId = 0;
+
+/** Commands awaiting their backend reply, oldest first. */
+export function inFlightCommands(): string[] {
+  return [...inFlight.values()];
+}
+
 /** Drop-in for `@tauri-apps/api/core::invoke` that logs every backend call: major actions at
  *  info (command and args), the outcome and duration of every call at debug, failures at warn. */
 export async function invoke<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
@@ -178,6 +186,8 @@ export async function invoke<T>(cmd: string, args?: InvokeArgs, options?: Invoke
   const traceCall = logEnabled(major ? "info" : "debug");
   const traceResult = logEnabled("debug");
   const started = performance.now();
+  const callId = nextCallId++;
+  if (traceResult) inFlight.set(callId, cmd);
   if (traceCall) {
     const line = `→ ${cmd} ${args === undefined ? "" : brief(args)}`;
     if (major) log.info("invoke", line);
@@ -194,5 +204,7 @@ export async function invoke<T>(cmd: string, args?: InvokeArgs, options?: Invoke
     log.warn("invoke", `← ${cmd} FAILED in ${ms}ms: ${brief(e)}`);
     if (tracked) track("action", { cmd, ok: false, ms, error: brief(e, 200), args: activityArgs(args) });
     throw e;
+  } finally {
+    inFlight.delete(callId);
   }
 }
