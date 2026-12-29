@@ -102,6 +102,7 @@ export function ContextPane({ owner, name, number }: { owner: string; name: stri
               inherited={inheritedIds.has(m.id)}
               onDelete={() => metaDelete.mutate(m.id)}
               cardType={card.type}
+              cardRef={`${card.repo}#${card.number}`}
             />
           ))}
         </div>

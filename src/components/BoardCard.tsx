@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import type { BoardCard as BoardCardT, BoardMeta, BoardMetaKind, AgentSession, CardReviewer } from "../lib/types";
 import { api, pickFile } from "../lib/api";
 import { toast } from "../lib/toast";
@@ -94,29 +96,93 @@ export const STATUS_BORDER_COLOR: Record<string, string> = {
   changes_requested: "var(--danger)",
 };
 
+const META_KIND_LABEL: Record<BoardMetaKind, string> = {
+  file: "file",
+  link: "link",
+  note: "note",
+  claude_session: "Claude session",
+  ai_session: "AI session",
+};
+
+const META_PANE_OPEN_MS = 350;
+const META_PANE_CLOSE_MS = 150;
+const META_PANE_MAX_WIDTH = 480;
+
+export function metaReference(id: number, cardRef: string | null): string {
+  return cardRef ? `board metadata #${id} on ${cardRef} (cr board meta list ${cardRef})` : `board metadata #${id}`;
+}
+
+type PanePos = { left: number; width: number; top?: number; bottom?: number };
+
+function placePane(r: DOMRect): PanePos {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(Math.max(r.width, 320), META_PANE_MAX_WIDTH, vw - 16);
+  const left = Math.max(8, Math.min(r.left, vw - width - 8));
+  return vh - r.bottom >= 220 || r.top < vh - r.bottom ? { left, width, top: r.bottom + 4 } : { left, width, bottom: vh - r.top + 4 };
+}
+
+function metaIcon(kind: BoardMetaKind) {
+  return kind === "file" ? "file" : kind === "link" ? "link" : kind === "note" ? "comment" : "ext";
+}
+
 export function MetaRow({
   meta,
   inherited,
   onDelete,
   cardType,
+  cardRef,
 }: {
   meta: BoardMeta;
   inherited: boolean;
   onDelete: () => void;
   cardType?: "pr" | "issue";
+  cardRef?: string;
 }) {
+  const queryClient = useQueryClient();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [pane, setPane] = useState<PanePos | null>(null);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const openPaneSoon = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const r = rowRef.current?.getBoundingClientRect();
+      if (r) setPane(placePane(r));
+    }, META_PANE_OPEN_MS);
+  };
+  const closePaneSoon = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setPane(null), META_PANE_CLOSE_MS);
+  };
+  const keepPane = () => window.clearTimeout(timer.current);
+  const closePane = () => {
+    window.clearTimeout(timer.current);
+    setPane(null);
+  };
+
+  const canOpen = meta.kind === "file" || meta.kind === "link";
   const open = () => {
     if (meta.kind === "file") api.openInDefaultApp(meta.value).catch((e) => toast.error(String(e)));
     else if (meta.kind === "link") api.openUrl(meta.value).catch((e) => toast.error(String(e)));
   };
-  const copyResume = () => {
-    const cmd = `cd ${meta.cwd ?? "."}; claude --resume ${meta.value}`;
-    navigator.clipboard.writeText(cmd).then(
-      () => toast.info("Copied resume command"),
+  const copy = (text: string, done: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => toast.info(done),
       (e) => toast.error(String(e)),
     );
+  const copyResume = () => copy(`cd ${meta.cwd ?? "."}; claude --resume ${meta.value}`, "Copied resume command");
+  const copyReference = async () => {
+    const cards = await queryClient
+      .ensureQueryData({ queryKey: ["board"], queryFn: api.boardList })
+      .catch(() => [] as BoardCardT[]);
+    const owner = cards.find((c) => c.id === meta.card_id);
+    const ref = owner ? `${owner.repo}#${owner.number}` : inherited ? null : (cardRef ?? null);
+    copy(metaReference(meta.id, ref), "Copied metadata reference");
   };
   const del = async () => {
+    closePane();
     const what = meta.label || meta.value || meta.tag;
     if (
       await confirmDialog({
@@ -131,33 +197,73 @@ export function MetaRow({
       onDelete();
     }
   };
+  const deleteButton = (
+    <button className="btn-icon" title={inherited ? "Delete from issue" : "Delete"} onClick={del}>
+      <Icon name="x" size={12} />
+    </button>
+  );
+  const resumeButton = meta.kind === "claude_session" && (
+    <button className="btn-icon" title="Copy resume command" onClick={copyResume}>
+      <Icon name="copy" size={12} />
+    </button>
+  );
+
   return (
-    <div className="board-meta-row">
-      <Icon
-        name={
-          meta.kind === "file" ? "file" : meta.kind === "link" ? "link" : meta.kind === "note" ? "comment" : "ext"
-        }
-        size={13}
-      />
+    <div className="board-meta-row" ref={rowRef} onMouseEnter={openPaneSoon} onMouseLeave={closePaneSoon}>
+      <Icon name={metaIcon(meta.kind)} size={13} />
       {meta.kind === "ai_session" && <span className="chip">{meta.harness ?? "claude"}</span>}
       {meta.tag && <span className="chip">{meta.tag}</span>}
       {meta.kind === "note" ? (
         <span className="board-meta-value">{meta.value}</span>
       ) : (
-        <button className="board-meta-value board-meta-link" onClick={open} title={meta.value}>
+        <button className="board-meta-value board-meta-link" onClick={open}>
           {meta.label || meta.value}
         </button>
       )}
       {inherited && <span className="faint">from issue</span>}
       {!inherited && <MetaArtifactSync meta={meta} cardType={cardType} />}
-      {meta.kind === "claude_session" && (
-        <button className="btn-icon" title="Copy resume command" onClick={copyResume}>
-          <Icon name="copy" size={12} />
-        </button>
-      )}
-      <button className="btn-icon" title={inherited ? "Delete from issue" : "Delete"} onClick={del}>
-        <Icon name="x" size={12} />
-      </button>
+      {resumeButton}
+      {deleteButton}
+      {pane &&
+        createPortal(
+          <div
+            className="board-meta-pane"
+            role="dialog"
+            aria-label="Metadata details"
+            style={pane}
+            onMouseEnter={keepPane}
+            onMouseLeave={closePaneSoon}
+          >
+            <div className="board-meta-pane-head">
+              <Icon name={metaIcon(meta.kind)} size={13} />
+              <span className="chip">{meta.kind === "ai_session" ? (meta.harness ?? "claude") : META_KIND_LABEL[meta.kind]}</span>
+              {meta.tag && <span className="chip">{meta.tag}</span>}
+              {inherited && <span className="faint">from issue</span>}
+              <span className="cr-spacer" />
+              <span className="faint">
+                #{meta.id} · {timeAgo(meta.created_at)}
+              </span>
+            </div>
+            {meta.label && <div className="board-meta-pane-label">{meta.label}</div>}
+            {meta.value && <div className="board-meta-pane-value">{meta.value}</div>}
+            {meta.cwd && <div className="board-meta-pane-value faint">{meta.cwd}</div>}
+            <div className="board-meta-pane-actions">
+              {canOpen && (
+                <button className="btn btn-sm" onClick={open}>
+                  <Icon name="ext" size={12} /> Open
+                </button>
+              )}
+              <span className="cr-spacer" />
+              {!inherited && <MetaArtifactSync meta={meta} cardType={cardType} />}
+              {resumeButton}
+              <button className="btn-icon" title="Copy a reference to this item for chats (cr board meta list)" onClick={copyReference}>
+                <Icon name="link" size={12} />
+              </button>
+              {deleteButton}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -864,6 +970,7 @@ export function BoardCard({
                   inherited={inheritedIds.has(m.id)}
                   onDelete={() => onDeleteMeta(m.id)}
                   cardType={card.type}
+                  cardRef={`${card.repo}#${card.number}`}
                 />
               ))}
             </div>

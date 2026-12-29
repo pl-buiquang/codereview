@@ -262,7 +262,10 @@ export function BoardListCard({
             </button>
           )}
           {shownMeta.map((m) => (
-            <MetaRow key={m.id} meta={m} inherited={inheritedIds.has(m.id)} onDelete={() => onDeleteMeta(m.id)} cardType={card.type} />
+            <MetaRow key={m.id} meta={m} inherited={inheritedIds.has(m.id)} onDelete={() => onDeleteMeta(m.id)}
+              cardType={card.type}
+              cardRef={`${card.repo}#${card.number}`}
+            />
           ))}
           {allMeta.length > META_PREVIEW && (
             <button className="btn btn-sm btn-ghost" onClick={() => setMetaExpanded((v) => !v)}>
