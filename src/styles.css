@@ -6512,6 +6512,19 @@ input[type="range"] {
   color: var(--text-2);
   font-size: var(--fs-xs);
 }
+.settings-path-row > span:first-child {
+  flex: none;
+  white-space: nowrap;
+}
+.settings-path-row > .settings-control {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.settings-path-row > .settings-control > :not(.settings-log-path) {
+  flex: none;
+  white-space: nowrap;
+}
 .settings-log-hint {
   margin: 0;
   font-size: var(--fs-xs);

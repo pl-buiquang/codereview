@@ -168,7 +168,7 @@ function LogsSection() {
           ))}
         </select>
       </label>
-      <div className="settings-row">
+      <div className="settings-row settings-path-row">
         <span>Log file</span>
         <span className="settings-control">
           <code className="mono settings-log-path" title={pathQuery.data ?? undefined}>
@@ -234,7 +234,7 @@ function ActivityRows() {
         <span>Record my activity (local only)</span>
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
       </label>
-      <div className="settings-row">
+      <div className="settings-row settings-path-row">
         <span>Activity folder</span>
         <span className="settings-control">
           <code className="mono settings-log-path" title={dir}>
