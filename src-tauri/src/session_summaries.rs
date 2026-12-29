@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(
             paths,
             [
-                dir.join("sub/b.md").display().to_string(),
+                dir.join("sub").join("b.md").display().to_string(),
                 dir.join("a.md").display().to_string()
             ]
         );
