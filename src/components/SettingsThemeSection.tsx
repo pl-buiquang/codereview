@@ -3,6 +3,12 @@ import { useMutation } from "@tanstack/react-query";
 import { effectiveTheme, useAiDisabledReason, useSettingsStore, type ThemeMode } from "../lib/settings";
 import { DIRECTIONS, type Direction } from "../lib/themes";
 import {
+  TAB_OWNER_INDICATORS,
+  type TabOwnerIndicator,
+  type TabOwnerStyle,
+  type TabOwnership,
+} from "../lib/tabOwnership";
+import {
   COLOUR_TOKEN,
   CORE_COLOURS,
   CUSTOM_KNOBS,
@@ -90,6 +96,60 @@ function DirectionPicker() {
   );
 }
 
+function TabOwnerRow({ label, group }: { label: string; group: keyof TabOwnership }) {
+  const ownership = useSettingsStore((s) => s.tabOwnership);
+  const setTabOwnership = useSettingsStore((s) => s.setTabOwnership);
+  const style = ownership[group];
+  const update = (patch: Partial<TabOwnerStyle>) =>
+    setTabOwnership({ ...ownership, [group]: { ...style, ...patch } });
+  return (
+    <div className="settings-row">
+      <span>{label}</span>
+      <span className="settings-control">
+        <input
+          type="color"
+          aria-label={`${label} color`}
+          value={style.color}
+          disabled={!style.enabled}
+          onChange={(e) => update({ color: e.target.value })}
+        />
+        <select
+          className="select"
+          aria-label={`${label} indicator`}
+          value={style.indicator}
+          disabled={!style.enabled}
+          onChange={(e) => update({ indicator: e.target.value as TabOwnerIndicator })}
+        >
+          {TAB_OWNER_INDICATORS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <input
+          type="checkbox"
+          aria-label={`Style ${label}`}
+          checked={style.enabled}
+          onChange={(e) => update({ enabled: e.target.checked })}
+        />
+      </span>
+    </div>
+  );
+}
+
+function TabOwnershipSection() {
+  return (
+    <section className="settings-group">
+      <h3>Tabs</h3>
+      <TabOwnerRow label="My PRs" group="mine" />
+      <TabOwnerRow label="Others' PRs" group="others" />
+      <span className="settings-hint muted">
+        Styles GitHub PR review tabs by author. Uses your gh login cached by the inbox sync.
+      </span>
+    </section>
+  );
+}
+
 export function ThemeSection() {
   const mode = useSettingsStore((s) => s.mode);
   const diffFontSize = useSettingsStore((s) => s.diffFontSize);
@@ -144,6 +204,8 @@ export function ThemeSection() {
           />
         </label>
       </section>
+
+      <TabOwnershipSection />
 
       {direction === "custom" && <CustomThemeEditor />}
     </div>

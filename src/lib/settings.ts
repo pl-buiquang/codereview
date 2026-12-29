@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG_PATTERNS, DEFAULT_TEST_PATTERNS } from "./fileCategory";
 import type { AutoSync, IgnoreRule } from "./types";
 import type { ActionKind } from "./boardDigest";
 import { DEFAULT_SNOOZE_OPTIONS } from "./snooze";
+import { DEFAULT_TAB_OWNERSHIP, parseTabOwnership, type TabOwnership } from "./tabOwnership";
 import { DEFAULT_LOG_LEVEL, type LogLevel } from "./log";
 import { parseShortcutOverrides, resolveBindings, type Bindings, type ShortcutOverrides } from "./shortcuts";
 
@@ -145,6 +146,7 @@ type PersistedSettings = Pick<
   | "logLevel"
   | "activityTracking"
   | "boardStatusBorderSide"
+  | "tabOwnership"
   | "boardCommentAuthors"
   | "aiEnabled"
   | "aiEnabled"
@@ -205,6 +207,7 @@ const DEFAULTS: PersistedSettings = {
   logLevel: DEFAULT_LOG_LEVEL,
   activityTracking: false,
   boardStatusBorderSide: "top",
+  tabOwnership: DEFAULT_TAB_OWNERSHIP,
   boardCommentAuthors: "unresolved",
   aiEnabled: false,
   legacyAiModels: null,
@@ -281,6 +284,7 @@ interface SettingsState {
   autoFetchMinutes: number;
   /** Which edge of a board card shows the PR-status color. */
   boardStatusBorderSide: BoardBorderSide;
+  tabOwnership: TabOwnership;
   boardCommentAuthors: BoardCommentAuthors;
   /** Highlight intra-line character-level changes (markEdits). */
   markEdits: boolean;
@@ -363,6 +367,7 @@ interface SettingsState {
   setDiscoveryIntervalMin: (minutes: number) => void;
   setAutoFetchMinutes: (minutes: number) => void;
   setBoardStatusBorderSide: (side: BoardBorderSide) => void;
+  setTabOwnership: (tabOwnership: TabOwnership) => void;
   setBoardCommentAuthors: (mode: BoardCommentAuthors) => void;
   setAiEnabled: (on: boolean) => void;
   clearLegacyAiModels: () => void;
@@ -487,6 +492,7 @@ export const useSettingsStore = create<SettingsState>()(
       setDiscoveryIntervalMin: (discoveryIntervalMin) => set({ discoveryIntervalMin }),
       setAutoFetchMinutes: (autoFetchMinutes) => set({ autoFetchMinutes }),
       setBoardStatusBorderSide: (boardStatusBorderSide) => set({ boardStatusBorderSide }),
+      setTabOwnership: (tabOwnership) => set({ tabOwnership }),
       setBoardCommentAuthors: (boardCommentAuthors) => set({ boardCommentAuthors }),
       setAiEnabled: (aiEnabled) => set({ aiEnabled }),
       clearLegacyAiModels: () => set({ legacyAiModels: null }),
@@ -555,6 +561,7 @@ export const useSettingsStore = create<SettingsState>()(
           ...p,
           customTheme: parseCustomTheme(p.customTheme),
           shortcutOverrides: parseShortcutOverrides(p.shortcutOverrides),
+          tabOwnership: parseTabOwnership(p.tabOwnership),
         };
       },
       migrate: (persisted, version) => {
@@ -655,6 +662,8 @@ function sanitizeSettings(source: Record<string, unknown>): Partial<PersistedSet
         ? parseCustomTheme(value)
         : key === "shortcutOverrides"
           ? parseShortcutOverrides(value)
+          : key === "tabOwnership"
+            ? parseTabOwnership(value)
           : key === "boardListCollapsedGroups"
             ? (value as unknown[]).filter((v) => typeof v === "string")
             : value;

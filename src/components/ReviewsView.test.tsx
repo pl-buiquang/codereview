@@ -48,6 +48,7 @@ function summary(id: number, over: { kind?: Target["kind"]; days?: number; repo?
       kind,
       github_pr_number: kind === "github_pr" ? id : null,
       gh_pr_id: null,
+      is_mine: null,
       title: `Review ${id}`,
       base_ref: "main",
       head_ref: `b${id}`,

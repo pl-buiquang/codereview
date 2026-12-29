@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useUIStore, type Tab } from "../store";
 import { toast } from "../lib/toast";
+import { useSettingsStore } from "../lib/settings";
+import { tabOwnerStyle, type TabOwnerStyle } from "../lib/tabOwnership";
 import { Icon, type IconName } from "./icons";
 
 function tabMagicLink(tab: Tab): string | null {
@@ -20,18 +22,23 @@ function tabIcon(kind: Tab["kind"]): IconName {
   return "file";
 }
 
-/** The display label for a tab. Review titles come from the (cached) review
- *  query, so this is a hook shared by the tab strip and the overflow menu. */
-function useTabLabel(tab: Tab): string {
+/** The display label and ownership style for a tab. Review titles and authors come from the
+ *  (cached) review query, so this is a hook shared by the tab strip and the overflow menu. */
+function useTabInfo(tab: Tab): { label: string; owner: TabOwnerStyle | null } {
+  const ownership = useSettingsStore((s) => s.tabOwnership);
   const reviewQuery = useQuery({
     queryKey: ["review", tab.reviewId],
     queryFn: () => api.getReview(tab.reviewId!),
     enabled: tab.kind === "review" && tab.reviewId != null,
   });
 
-  if (tab.kind === "home") return "Home";
-  if (tab.kind === "settings") return "Settings";
-  return reviewQuery.data?.target.title ?? `Review #${tab.reviewId}`;
+  if (tab.kind === "home") return { label: "Home", owner: null };
+  if (tab.kind === "settings") return { label: "Settings", owner: null };
+  const target = reviewQuery.data?.target;
+  return {
+    label: target?.title ?? `Review #${tab.reviewId}`,
+    owner: tabOwnerStyle(ownership, target?.is_mine),
+  };
 }
 
 function TabContextMenu({
@@ -121,7 +128,7 @@ function TabItem({ tab }: { tab: Tab }) {
   // The home tab is pinned: it can't be dragged or accept a drop before it.
   const draggable = tab.kind !== "home";
   const isActive = tab.id === activeTabId;
-  const label = useTabLabel(tab);
+  const { label, owner } = useTabInfo(tab);
 
   // Only show a context menu if there's something to offer.
   const hasContextMenu = tabMagicLink(tab) !== null || tab.kind !== "home";
@@ -131,7 +138,8 @@ function TabItem({ tab }: { tab: Tab }) {
       ref={tabRef}
       className={`tab tab-${tab.kind} ${isActive ? "active" : ""} ${
         dragOver ? "drag-over" : ""
-      }`}
+      } ${owner ? `tab-owner--${owner.indicator}` : ""}`}
+      style={owner ? ({ "--tab-owner-color": owner.color } as CSSProperties) : undefined}
       onClick={() => setActiveTab(tab.id)}
       onContextMenu={(e) => {
         if (!hasContextMenu) return;
@@ -207,7 +215,7 @@ function OverflowRow({
   const activeTabId = useUIStore((s) => s.activeTabId);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const closeTab = useUIStore((s) => s.closeTab);
-  const label = useTabLabel(tab);
+  const { label, owner } = useTabInfo(tab);
 
   return (
     <div
@@ -218,6 +226,7 @@ function OverflowRow({
         onPick();
       }}
     >
+      {owner && <span className="tab-overflow-owner" style={{ background: owner.color }} />}
       <span className="tab-overflow-label">{label}</span>
       {tab.kind !== "home" && (
         <button

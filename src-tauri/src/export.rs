@@ -287,6 +287,7 @@ mod tests {
             three_dot: true,
             created_at: "2026-01-01T00:00:00Z".into(),
             source_target_id: None,
+            is_mine: None,
         }
     }
 

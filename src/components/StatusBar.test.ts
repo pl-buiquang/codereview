@@ -8,6 +8,7 @@ const target = (over: Partial<Target>): Target => ({
   kind: "local",
   github_pr_number: null,
   gh_pr_id: null,
+  is_mine: null,
   title: "t",
   base_ref: "main",
   head_ref: "feat",

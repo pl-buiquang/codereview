@@ -54,6 +54,7 @@ pub struct Target {
     pub three_dot: bool,
     pub created_at: String,
     pub source_target_id: Option<i64>,
+    pub is_mine: Option<bool>,
 }
 
 impl Target {
@@ -70,6 +71,7 @@ impl Target {
             three_dot: row.get::<_, i64>("three_dot")? != 0,
             created_at: row.get("created_at")?,
             source_target_id: row.get("source_target_id")?,
+            is_mine: row.get("is_mine")?,
         })
     }
 }

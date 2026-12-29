@@ -229,6 +229,7 @@ export interface Target {
   created_at: string;
   /** The GitHub PR target a routine's virtual PR fixes: its branch, worktree and push target. */
   source_target_id: number | null;
+  is_mine: boolean | null;
 }
 
 export interface Review {

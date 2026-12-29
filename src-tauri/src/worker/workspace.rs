@@ -236,6 +236,7 @@ fn target(kind: &str, pr: Option<i64>, head_ref: &str) -> Target {
         three_dot: true,
         created_at: String::new(),
         source_target_id: None,
+        is_mine: None,
     }
 }
 

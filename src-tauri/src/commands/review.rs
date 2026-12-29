@@ -32,7 +32,10 @@ pub(crate) fn get_target(conn: &Connection, id: i64) -> AppResult<Target> {
                 COALESCE(p.title, t.title) AS title,
                 COALESCE(p.base_ref, t.base_ref) AS base_ref,
                 COALESCE(p.head_ref, t.head_ref) AS head_ref,
-                t.three_dot, t.created_at, t.source_target_id
+                t.three_dot, t.created_at, t.source_target_id,
+                CASE WHEN t.kind = 'github_pr' AND p.author_login IS NOT NULL
+                     THEN p.author_login = (SELECT value FROM meta WHERE key = 'viewer_login')
+                END AS is_mine
          FROM target t LEFT JOIN gh_pr p ON p.node_id = t.gh_pr_id AND t.kind = 'github_pr'
          WHERE t.id = ?1",
         params![id],
@@ -3597,6 +3600,29 @@ mod tests {
     }
 
     #[test]
+    fn pr_target_is_mine_follows_the_cached_viewer() {
+        let conn = open_memory();
+        let repo = seed_repo(&conn, Some("owner"), Some("repo"));
+        let t = get_or_create_pr_target(&conn, repo, 7, &pr_info(), Some("PR_7")).unwrap();
+        assert_eq!(get_target(&conn, t.id).unwrap().is_mine, None);
+        conn.execute(
+            "INSERT INTO gh_pr (node_id, repo_id, number, title, url, author_login, fetched_at)
+             VALUES ('PR_7', ?1, 7, 'Mirrored', 'u', 'me', 'now')",
+            params![repo],
+        )
+        .unwrap();
+        assert_eq!(get_target(&conn, t.id).unwrap().is_mine, None);
+        crate::commands::inbox::set_meta(&conn, "viewer_login", "me").unwrap();
+        assert_eq!(get_target(&conn, t.id).unwrap().is_mine, Some(true));
+        crate::commands::inbox::set_meta(&conn, "viewer_login", "someone").unwrap();
+        assert_eq!(get_target(&conn, t.id).unwrap().is_mine, Some(false));
+
+        let local =
+            get_or_create_local_target(&conn, repo, "/nope", "main", "feature", true).unwrap();
+        assert_eq!(get_target(&conn, local.0.id).unwrap().is_mine, None);
+    }
+
+    #[test]
     fn reviewing_registers_an_auto_added_repo() {
         let conn = open_memory();
         let id = crate::mirror::store::ensure_repo(&conn, "acme", "widget", "now").unwrap();
@@ -4774,6 +4800,7 @@ mod tests {
                 three_dot: true,
                 created_at: "now".into(),
                 source_target_id: None,
+                is_mine: None,
             },
             local_path: Some("/repo".into()),
             remote_owner: Some("owner".into()),

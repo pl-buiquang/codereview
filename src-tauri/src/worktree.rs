@@ -366,6 +366,7 @@ mod tests {
             three_dot: true,
             created_at: "now".into(),
             source_target_id: None,
+            is_mine: None,
         }
     }
 
