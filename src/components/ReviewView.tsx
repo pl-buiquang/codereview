@@ -24,6 +24,7 @@ import {
 import { api, pickSavePath } from "../lib/api";
 import { reviewDiffQuery } from "../lib/reviewQueries";
 import { useRepoWatch } from "../lib/useRepoWatch";
+import { useExternalDbRefresh } from "../lib/useExternalDbRefresh";
 import { toast } from "../lib/toast";
 import { confirmDialog } from "../lib/confirm";
 import {
@@ -216,6 +217,7 @@ export function ReviewView({ reviewId }: { reviewId: number }) {
   const isActiveTab = useUIStore(
     (s) => s.activeTabId === `review-${reviewId}`,
   );
+  useExternalDbRefresh(reviewId, isActiveTab);
   const [showHelp, setShowHelp] = useState(false);
   const jumpListRef = useRef<JumpListHandle | null>(null);
   const fileKbRef = useRef(new Map<number, FileKbHandle>());

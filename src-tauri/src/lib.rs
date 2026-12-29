@@ -13,6 +13,7 @@ pub mod commands;
 mod cr_install;
 pub mod db;
 pub mod db_path;
+mod db_watch;
 pub mod deep_link;
 mod definitions;
 mod diff_cache;
@@ -288,6 +289,7 @@ pub fn run() {
                 log::warn!(target: "shadow_eval", "settling interrupted evaluations failed: {e}");
             }
             app.manage(Db(Mutex::new(conn)));
+            db_watch::start(app.handle().clone());
             ai_usage::init(app.handle().clone());
             app.manage(db::DbPath(db_path.clone()));
             remote::startup::init(app.handle());
