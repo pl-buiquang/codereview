@@ -186,10 +186,9 @@ fn parse_ref(line: &str) -> Option<RefInfo> {
         (RefKind::Local, n)
     } else if let Some(n) = refname.strip_prefix("refs/remotes/") {
         (RefKind::Remote, n)
-    } else if let Some(n) = refname.strip_prefix("refs/tags/") {
-        (RefKind::Tag, n)
     } else {
-        return None;
+        let n = refname.strip_prefix("refs/tags/")?;
+        (RefKind::Tag, n)
     };
     let sha = if peeled.is_empty() { object } else { peeled };
     Some(RefInfo {

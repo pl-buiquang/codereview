@@ -338,7 +338,7 @@ impl RefSnapshot {
                     s.upstreams.insert(branch.to_string(), up.to_string());
                 }
             } else {
-                for b in line.bytes().chain([b'\n']) {
+                for b in line.bytes().chain(*b"\n") {
                     digest = (digest ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
                 }
             }

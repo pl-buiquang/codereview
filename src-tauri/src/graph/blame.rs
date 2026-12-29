@@ -131,10 +131,8 @@ fn parse_porcelain(out: &str) -> AppResult<BlameResult> {
                 commit.summary = value.to_string();
                 commit.pr_number = pr_number_from_subject(value);
             }
-            "filename" => {
-                if commit.path.is_empty() {
-                    commit.path = value.to_string();
-                }
+            "filename" if commit.path.is_empty() => {
+                commit.path = value.to_string();
             }
             _ => {}
         }

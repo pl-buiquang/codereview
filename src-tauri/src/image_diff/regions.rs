@@ -126,7 +126,7 @@ pub fn detect(mask: &[u8], w: usize, h: usize) -> Regions {
     }
     let mut found: Vec<Cell> = groups.into_iter().flatten().collect();
     // The biggest first, so the cut drops the smallest.
-    found.sort_by(|a, b| b.px.cmp(&a.px));
+    found.sort_by_key(|r| std::cmp::Reverse(r.px));
     let other = found.len().saturating_sub(MAX_REGIONS) as u32;
     found.truncate(MAX_REGIONS);
     // Reading order, ids follow it.
