@@ -61,7 +61,7 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-c-sharp = "0.24.0"
 streaming-iterator = "0.1.9"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
-resvg = "0.49.0"
+resvg = "0.51.0"
 axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "json", "tokio", "query"] }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "sync", "time", "macros", "signal", "io-util"] }
 tokio-stream = { version = "0.1", optional = true }
